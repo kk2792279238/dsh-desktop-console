@@ -13,7 +13,8 @@
 | 免安装 | `release/win-unpacked/DSH 桌面控制台.exe` | 解压即用，不加注册表、不建快捷方式；配置同样落在 `%APPDATA%` |
 | 源码版 | 本目录 `启动控制器.bat` 或 `npm start` | 需要 Node.js 22.12 或更高版本；改了代码想立刻生效时用这个 |
 
-安装后整目录约 330 MB（Electron 运行时占绝大部分），安装包约 100 MB。
+默认安装到 `C:\Program Files\dsh-desktop-console`（electron-builder 对 perMachine 安装用 ASCII 目录名，
+避免中文路径在脚本/CI 里出问题），安装后整目录约 357 MB（Electron 运行时占绝大部分），安装包 105 MB。
 
 **配置只有一个位置**：`%APPDATA%\DSH 桌面控制台\config.json`。以前「管理员运行就写进 Program Files、普通用户运行就写进 AppData」
 会产生两份互相打架的配置，现在统一到 AppData；首次启动时如果发现 exe 旁边有旧 `config.json`，会自动复制过去，不会丢配置。

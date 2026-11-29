@@ -46,6 +46,9 @@
   日志 3/3 行一致、配置落在 userData（未写进安装目录）。
 - 安装包 `dsh-desktop-console-1.3.0-setup.exe`：105.3 MB，`FileVersion=1.3.0`，`app.asar` 仅 17 个文件，
   不含 `config.json` / `test` / `scripts`。
+- 本机实机升级（1.1.0 → 1.3.0）：静默安装到 `C:\Program Files\dsh-desktop-console`，
+  桌面与开始菜单快捷方式、卸载项（1.3.0）均生成；启动后 `v1.3.0`、配置落在
+  `%APPDATA%\DSH 桌面控制台\config.json`、真实探测到 dsh 运行中、启动 8 秒后的自动更新检查返回「已是最新版本」。
 
 
 
