@@ -93,12 +93,13 @@
   </section>
 
   <main class="logwrap">
-    <div id="log" class="log" role="log" aria-live="polite"></div>
+    <div id="log" class="log" role="log" aria-live="off"
+         aria-label="运行日志，Ctrl+F 筛选，Ctrl+L 清空，Ctrl+E 导出"></div>
   </main>
 
   <footer class="footer">
     <span id="footerLeft">配置读取中…</span>
-    <span id="footerRight">状态按端口探测真实进程，「停止」会结束正在运行的 dsh</span>
+    <span id="footerRight" title="Ctrl+F 筛选 · Ctrl+L 清空 · Ctrl+E 导出">Ctrl+F 筛选 · Ctrl+L 清空 · Ctrl+E 导出</span>
   </footer>
 
   <script src="renderer.js"></script>

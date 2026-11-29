@@ -35,7 +35,8 @@ const el = {
   footerLeft: document.getElementById('footerLeft')
 };
 
-const MAX_LINES = 4000;
+// 2000 行足够看完一次启动全过程，同时把 DOM 节点数和重绘耗时压到原来的 1/2。
+const MAX_LINES = 2000;
 const BUSY_LABELS = { start: '启动中…', stop: '停止中…', restart: '重启中…' };
 const logEntries = [];
 
@@ -218,6 +219,8 @@ function renderLine(entry) {
     line.appendChild(tag);
   }
   line.appendChild(document.createTextNode(display));
+  // 预先存一份小写文本，筛选时只切 hidden，不再重建 DOM。
+  line.dataset.q = display.toLowerCase();
   line.hidden = !matchesFilter(display);
   return line;
 }
@@ -227,7 +230,26 @@ function isNearBottom() {
 }
 
 function updateCount() {
-  el.logCount.textContent = logEntries.length + ' 行';
+  const total = logEntries.length;
+  if (!filterTerm) {
+    el.logCount.textContent = total + ' 行';
+    el.logCount.title = '';
+    return;
+  }
+  let visible = 0;
+  for (const child of el.log.children) {
+    if (!child.hidden) visible += 1;
+  }
+  el.logCount.textContent = visible + ' / ' + total + ' 行';
+  el.logCount.title = '筛选后可见 ' + visible + ' 行，共 ' + total + ' 行';
+}
+
+// 筛选只切换 hidden，避免每次输入都重建几千个节点。
+function applyFilter() {
+  for (const child of el.log.children) {
+    child.hidden = filterTerm ? !String(child.dataset.q || '').includes(filterTerm) : false;
+  }
+  updateCount();
 }
 
 function renderAll() {
@@ -436,13 +458,37 @@ el.filterInput.addEventListener('input', () => {
   if (filterTimer) clearTimeout(filterTimer);
   filterTimer = setTimeout(() => {
     filterTerm = el.filterInput.value.trim().toLowerCase();
-    renderAll();
+    applyFilter();
   }, 120);
 });
 
 el.timeToggle.addEventListener('change', () => {
   showTime = el.timeToggle.checked;
   renderAll();
+});
+
+// 常用操作给键盘留口子：不用鼠标也能筛日志、清空、导出。
+document.addEventListener('keydown', (event) => {
+  if (!event.ctrlKey || event.altKey || event.metaKey) {
+    if (event.key === 'Escape' && document.activeElement === el.filterInput) {
+      el.filterInput.value = '';
+      filterTerm = '';
+      applyFilter();
+    }
+    return;
+  }
+  const key = event.key.toLowerCase();
+  if (key === 'f') {
+    event.preventDefault();
+    el.filterInput.focus();
+    el.filterInput.select();
+  } else if (key === 'l') {
+    event.preventDefault();
+    el.clearBtn.click();
+  } else if (key === 'e') {
+    event.preventDefault();
+    el.exportBtn.click();
+  }
 });
 
 api.onState(render);

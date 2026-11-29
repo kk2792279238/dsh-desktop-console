@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
-  "notes": "当前版本。发布新版时把 version 改成新版本号，并把 downloadUrl 指向安装包或发布页。",
-  "downloadUrl": ""
+  "version": "1.2.0",
+  "notes": "稳定性与安全加固：崩溃自动重载、错误日志落盘、修复重启后旧 token 导致 401、命令结束后状态立即刷新、配置统一到 %APPDATA%、界面跳转与 IPC 来源校验、更新链路仅允许 https。性能：探测节拍自适应、日志筛选不再重建 DOM、token 扫描改异步。",
+  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/tag/v1.2.0"
 }
