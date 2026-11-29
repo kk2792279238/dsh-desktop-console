@@ -236,6 +236,10 @@ async function main() {
       path.join(ROOT, 'node_modules', 'electron-builder', 'cli.js'),
       '--win',
       '--x64',
+      // 在 git tag 上构建时 electron-builder 会「隐式发布」，没有 GH_TOKEN 就直接失败。
+      // 发布由本脚本自己走 GitHub API（带 --publish），所以这里必须显式关掉。
+      '--publish',
+      'never',
       '--config',
       'electron-builder.yml'
     ], {
