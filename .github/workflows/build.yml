@@ -1,0 +1,40 @@
+name: build
+
+# 只在打 tag 或手动触发时跑：每次 push 都构建 100 MB 的安装包没有意义，
+# 而且私有仓库的 Actions 额度按分钟计。
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 语法检查与单元测试
+        run: npm run verify
+
+      - name: 构建安装包
+        run: node scripts/release.mjs --skip-tests
+
+      - name: 存档产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: dsh-desktop-console-setup
+          path: |
+            release/*.exe
+            release/update.json
+          if-no-files-found: error
+          retention-days: 30

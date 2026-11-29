@@ -6,5 +6,8 @@ release/
 config.json
 *.exe
 *.zip
+*.pfx
+*.cer
+build/signing/
 config.json.bad-*
 .dsh-console-write-*.tmp

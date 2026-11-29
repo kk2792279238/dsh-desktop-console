@@ -9,7 +9,10 @@ const path = require('node:path');
 const {
   resolveUpdateTarget,
   readUpdateManifest,
-  checkForUpdate
+  checkForUpdate,
+  parseGithubFeed,
+  normalizeSha256,
+  pickReleaseAsset
 } = require('../lib/updater');
 
 function tempDir() {
@@ -143,4 +146,87 @@ test('checkForUpdate 未配置更新源时直接提示', async () => {
   const result = await checkForUpdate({ feed: '', currentVersion: '1.2.0' });
   assert.equal(result.ok, false);
   assert.match(result.message, /未配置更新源/);
+});
+
+test('parseGithubFeed 只接受 owner/repo 形式', () => {
+  assert.deepEqual(parseGithubFeed('github:kk2792279238/dsh-desktop-console'), {
+    owner: 'kk2792279238',
+    repo: 'dsh-desktop-console',
+    slug: 'kk2792279238/dsh-desktop-console'
+  });
+  assert.equal(parseGithubFeed('github:'), null);
+  assert.equal(parseGithubFeed('github:owner'), null);
+  assert.equal(parseGithubFeed('github:a/b/c'), null);
+  assert.equal(parseGithubFeed('https://github.com/a/b'), null);
+});
+
+test('normalizeSha256 兼容 sha256: 前缀并拒绝非法值', () => {
+  const hex = 'A'.repeat(64);
+  assert.equal(normalizeSha256(hex), hex.toLowerCase());
+  assert.equal(normalizeSha256('sha256:' + hex), hex.toLowerCase());
+  assert.equal(normalizeSha256('sha256:' + 'a'.repeat(63)), null);
+  assert.equal(normalizeSha256('not-a-hash'), null);
+  assert.equal(normalizeSha256(undefined), null);
+});
+
+test('pickReleaseAsset 优先选安装包，忽略非 exe', () => {
+  const assets = [
+    { name: 'dsh-1.3.0.zip', browser_download_url: 'https://a.com/x.zip' },
+    { name: 'dsh-desktop-console-1.3.0.exe', browser_download_url: 'https://a.com/portable.exe' },
+    { name: 'dsh-desktop-console-1.3.0-setup.exe', browser_download_url: 'https://a.com/setup.exe' }
+  ];
+  assert.equal(pickReleaseAsset(assets).name, 'dsh-desktop-console-1.3.0-setup.exe');
+  assert.equal(pickReleaseAsset([{ name: 'notes.txt' }]), null);
+  assert.equal(pickReleaseAsset([]), null);
+  assert.equal(pickReleaseAsset(null), null);
+});
+
+test('清单带 sha256 时允许应用内安装', async () => {
+  const dir = tempDir();
+  const feed = path.join(dir, 'update.json');
+  const digest = 'b'.repeat(64);
+  fs.writeFileSync(
+    feed,
+    JSON.stringify({
+      version: '1.3.0',
+      downloadUrl: 'dsh-desktop-console-1.3.0-setup.exe',
+      sha256: digest,
+      size: 1024
+    }),
+    'utf8'
+  );
+  const result = await checkForUpdate({ feed, currentVersion: '1.2.0' });
+  assert.equal(result.ok, true);
+  assert.equal(result.canInstall, true);
+  assert.equal(result.target.sha256, digest);
+  assert.equal(result.target.size, 1024);
+  assert.equal(result.target.kind, 'file');
+});
+
+test('清单没有 sha256 时不允许自动安装', async () => {
+  const dir = tempDir();
+  const feed = path.join(dir, 'update.json');
+  fs.writeFileSync(
+    feed,
+    JSON.stringify({ version: '1.3.0', downloadUrl: 'https://a.com/pkg.exe' }),
+    'utf8'
+  );
+  const result = await checkForUpdate({ feed, currentVersion: '1.2.0' });
+  assert.equal(result.ok, true);
+  assert.equal(result.canInstall, false);
+  assert.equal(result.hasDownload, true);
+});
+
+test('版本相同不暴露下载目标', async () => {
+  const dir = tempDir();
+  const feed = path.join(dir, 'update.json');
+  fs.writeFileSync(
+    feed,
+    JSON.stringify({ version: '1.3.0', downloadUrl: 'https://a.com/pkg.exe', sha256: 'c'.repeat(64) }),
+    'utf8'
+  );
+  const result = await checkForUpdate({ feed, currentVersion: '1.3.0' });
+  assert.equal(result.hasUpdate, false);
+  assert.equal(result.canInstall, false);
+  assert.equal(result.target, null);
 });

@@ -2,6 +2,53 @@
 
 版本号遵循语义化版本（`主.次.修订`）。每个版本的「验证」小节记录当次实际执行过的检查，不是计划项。
 
+## 1.3.0 · 2026-11-29
+
+这一版收口审查清单里的 P1（发布与版本工程）：把「手工拼装目录」换成可复现的安装器，
+把版本号收敛成单一来源，并让「检测更新」真的能下载、校验、安装。
+
+### 打包与安装
+
+- 引入 electron-builder + NSIS：`npm run build` 一条命令产出 `release/dsh-desktop-console-1.3.0-setup.exe`。
+  安装后有卸载项、开始菜单与桌面快捷方式，支持覆盖升级与自选安装目录。
+- asar 打包：`config.json`、`test/`、`scripts/`、`dist/` 不再进包，源码不再以明文目录落在
+  `resources/app`（1.1.x 的安装目录里源码是可随手改的）。
+- exe 资源版本由 `package.json` 注入（FileVersion / ProductVersion 均为 1.3.0），
+  不再出现「属性面板 1.0.0.0、应用内 1.1.0」的漂移。
+- 升级时自动清理 1.1.x 手工目录残留（`resources/app`、`debug.log`、`version`、旧 `LICENSE`），
+  同一安装目录只保留一套代码。
+- 安装包体积从 356.8 MB（整目录拷贝）降到 105.3 MB（NSIS 压缩 + 去掉未使用文件），安装后占用约 330 MB。
+
+### 更新
+
+- 新增 `github:owner/repo` 更新源：直接读 GitHub Releases 最新版本，私有仓库用令牌访问。
+- 支持应用内安装：下载安装包 → 校验 SHA-256 → 控制台退出 → 静默安装 → 自动重新打开；
+  安装失败或用户在 UAC 点取消时，脚本会重新拉起当前版本，不会把人留在没有窗口的状态。
+- 清单里没有 `sha256` 时拒绝自动安装，退回「打开下载页」，不给「运行来路不明 exe」留口子。
+- 启动 8 秒后静默检查一次更新，有新版才写日志，不弹窗打扰。
+- 令牌只从环境变量 `DSH_GITHUB_TOKEN` 或 `%APPDATA%\DSH 桌面控制台\github-token.txt` 读取，
+  不写进 `config.json`（配置文件会被复制、备份、转发，令牌不该跟着跑）。
+
+### 工程化
+
+- `scripts/release.mjs`：校验 → 构建 → 校验 exe 元数据 → 计算哈希 → 生成 `update.json` → 可选发布 Release；
+  上传后还用 GitHub 返回的 `digest` 与本地 sha256 交叉校验。
+- `scripts/pack.mjs` 退役（已被 electron-builder 取代，不再维护第二条打包路径）。
+- GitHub Actions：推送 `v*` 标签或手动触发时，在 windows-latest 上跑 `npm run verify` + 构建，产物存档为 artifact。
+- 可选代码签名：设置 `CSC_LINK` + `CSC_KEY_PASSWORD` 即自动签名；`scripts/make-signing-cert.ps1`
+  可生成自签名证书（需手动导入受信任根，仅适合自己机器）。
+
+### 验证
+
+- `npm run verify`：语法检查 12 个文件 + 53 项单元测试全绿（新增 GitHub 源解析、资产挑选、sha256 归一、
+  下载哈希校验失败回滚、安装脚本生成等 13 项）。
+- `node scripts/smoke.mjs`：源码态与打包产物均通过——版本 1.3.0、真实探测到 dsh 运行中、桥接口可用、
+  日志 3/3 行一致、配置落在 userData（未写进安装目录）。
+- 安装包 `dsh-desktop-console-1.3.0-setup.exe`：105.3 MB，`FileVersion=1.3.0`，`app.asar` 仅 17 个文件，
+  不含 `config.json` / `test` / `scripts`。
+
+
+
 ## 1.2.0 · 2026-11-29
 
 这一版的目标是「不改变任何既有功能的前提下，把稳定性、安全性和响应速度补齐」，对应审查清单里的 P0 全部与 P2 主要项。

@@ -1,0 +1,55 @@
+appId: com.dsh.desktop-console
+productName: DSH 桌面控制台
+copyright: Copyright © 2026 kk2792279238
+
+directories:
+  buildResources: build
+  output: release
+
+# 只把运行必需的文件打进 asar：config.json / test / scripts / dist 一律不进包，
+# 否则安装包里会带着开发机的绝对路径和“可直接改的源码”。
+files:
+  - main.js
+  - preload.js
+  - lib/**/*
+  - renderer/**/*
+  - package.json
+  - '!**/*.{map,md,markdown}'
+
+asar: true
+asarUnpack: []
+
+win:
+  icon: build/app.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+  # 安装包与主程序都不主动提权，避免常驻进程带管理员令牌
+  requestedExecutionLevel: asInvoker
+  # 产物名保持纯 ASCII，避免中文/空格在 URL 与 CI 里的转义问题
+  artifactName: ${name}-${version}-setup.${ext}
+  legalTrademarks: ''
+  # 版本号由 package.json 自动写入 exe 资源（FileVersion / ProductVersion），
+  # 不再出现「属性面板 1.0.0.0、应用内 1.1.0」的漂移。
+  signAndEditExecutable: true
+  # 未配置证书时 electron-builder 会跳过签名；配置 CSC_LINK + CSC_KEY_PASSWORD 即自动签名
+  verifyUpdateCodeSignature: false
+
+nsis:
+  oneClick: false
+  perMachine: true
+  allowElevation: true
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: always
+  createStartMenuShortcut: true
+  shortcutName: DSH 桌面控制台
+  uninstallDisplayName: DSH 桌面控制台
+  deleteAppDataOnUninstall: false
+  runAfterFinish: true
+  language: '2052'
+  installerLanguages:
+    - zh_CN
+  include: build/installer.nsh
+  # 升级时沿用同一安装目录，不产生第二份安装
+  differentialPackage: false

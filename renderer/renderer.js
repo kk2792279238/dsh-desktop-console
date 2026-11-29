@@ -163,8 +163,8 @@ function render(next) {
   const hasUpdateFeed = Boolean(config.updateFeed && String(config.updateFeed).trim());
   el.checkUpdateBtn.disabled = busy || !hasUpdateFeed;
   el.checkUpdateBtn.title = !hasUpdateFeed
-    ? '请先在高级设置里填写更新源（update.json 的 URL 或本地路径）'
-    : '检查更新清单，发现新版本时可选择是否打开下载页';
+    ? '请先在高级设置里填写更新源（github:owner/repo 或 update.json 的地址）'
+    : '检查更新，发现新版本时可下载安装（含 SHA-256 校验）';
 
   if (next.configError) {
     el.footerLeft.textContent = 'v' + (next.version || '?') + ' · 配置异常：' + next.configError;
@@ -369,12 +369,27 @@ el.checkUpdateBtn.addEventListener('click', async () => {
       return;
     }
     const notes = result.notes ? '\n\n' + String(result.notes).slice(0, 800) : '';
+    const canInstall = Boolean(result.canInstall);
     const proceed = window.confirm(
       '发现新版本 v' + result.latest + '（当前 v' + result.current + '）。' +
-        notes + '\n\n是否现在更新？（将打开下载地址）'
+        notes +
+        '\n\n' +
+        (canInstall
+          ? '现在下载并安装？安装包会先校验 SHA-256，然后控制台退出、静默安装并自动重新打开。'
+          : '是否现在打开下载页面？')
     );
     if (!proceed) {
       flashHint('已暂不更新', 'warn');
+      return;
+    }
+    if (canInstall) {
+      flashHint('正在下载 v' + result.latest + '…');
+      const installed = await api.installUpdate();
+      if (!installed || installed.ok === false) {
+        flashHint((installed && installed.message) || '安装更新失败', 'error');
+        return;
+      }
+      flashHint(installed.message || '已开始安装');
       return;
     }
     const opened = await api.openUpdate();

@@ -16,6 +16,7 @@ contextBridge.exposeInMainWorld('consoleApi', {
   openWeb: () => ipcRenderer.invoke('ctl:open-web'),
   copyWeb: () => ipcRenderer.invoke('ctl:web-copy'),
   checkUpdate: () => ipcRenderer.invoke('ctl:update:check'),
+  installUpdate: () => ipcRenderer.invoke('ctl:update:install'),
   openUpdate: () => ipcRenderer.invoke('ctl:update:open'),
   onState: (callback) => {
     const handler = (_event, snapshot) => callback(snapshot);

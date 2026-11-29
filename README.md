@@ -9,10 +9,11 @@
 
 | 方式 | 入口 | 说明 |
 | --- | --- | --- |
-| **桌面版（推荐）** | 桌面上的 `DSH 桌面控制台` 快捷方式 / 文件夹里的 `DSH桌面控制台.exe` | 免安装绿色版，自带 Electron 运行时，双击即开；配置写在 `%APPDATA%\DSH 桌面控制台\config.json` |
+| **安装版（推荐）** | 安装器 `dsh-desktop-console-<版本>-setup.exe` | 带卸载项、开始菜单与桌面快捷方式，支持覆盖升级；配置在 `%APPDATA%\DSH 桌面控制台\config.json` |
+| 免安装 | `release/win-unpacked/DSH 桌面控制台.exe` | 解压即用，不加注册表、不建快捷方式；配置同样落在 `%APPDATA%` |
 | 源码版 | 本目录 `启动控制器.bat` 或 `npm start` | 需要 Node.js 22.12 或更高版本；改了代码想立刻生效时用这个 |
 
-桌面版整包约 357 MB（Electron 运行时占绝大部分）。
+安装后整目录约 330 MB（Electron 运行时占绝大部分），安装包约 100 MB。
 
 **配置只有一个位置**：`%APPDATA%\DSH 桌面控制台\config.json`。以前「管理员运行就写进 Program Files、普通用户运行就写进 AppData」
 会产生两份互相打架的配置，现在统一到 AppData；首次启动时如果发现 exe 旁边有旧 `config.json`，会自动复制过去，不会丢配置。
@@ -22,8 +23,9 @@
 
 ## 直接开始
 
-双击桌面上的 **DSH 桌面控制台** 快捷方式（或 `DSH 桌面控制台\DSH桌面控制台.exe`）。
-源码版则双击本目录的 `启动控制器.bat`；首次会执行 `npm install`（需要联网，Electron 运行时约 350MB）。
+双击 **DSH 桌面控制台** 快捷方式（安装版会建在桌面与开始菜单），或者直接运行
+`release/win-unpacked/DSH 桌面控制台.exe`（免安装）。源码版则双击本目录的 `启动控制器.bat`；
+首次会执行 `npm install`（需要联网，Electron 运行时约 350MB）。
 
 打开后状态栏会立刻显示真实状态——**即使 dsh 是在别处（命令行、旧快捷方式、开机自启）启动的**，
 它也能通过 `127.0.0.1:3080` 的监听者找到进程并显示 PID。
@@ -92,45 +94,67 @@
 
 ## 检测更新
 
-「检测更新」读取 `updateFeed` 指向的 JSON 清单，和当前版本比较；清单可以放在本地，也可以放在
-`https://` 地址上。相对路径按 `config.json` 所在目录解析。
+`updateFeed` 支持两种写法：
+
+| 写法 | 说明 |
+| --- | --- |
+| `github:kk2792279238/dsh-desktop-console` | 直接读 GitHub Releases 的最新版本（推荐；私有仓库需要令牌） |
+| `https://…/update.json`、`file://…`、本地路径 | 读取自定义清单，相对路径按 `config.json` 所在目录解析 |
+
+### GitHub 源
+
+私有仓库的 Release 要认证。令牌只从两处读取，**不会**写进 `config.json`（配置文件会被复制、备份、转发）：
+
+1. 环境变量 `DSH_GITHUB_TOKEN`（或 `GITHUB_TOKEN`）；
+2. `%APPDATA%\DSH 桌面控制台\github-token.txt`，文件内只放一行令牌。
+
+读的是 `releases/latest`，所以预发布版本不会被当成更新。启动 8 秒后会自动静默检查一次，有新版才写日志。
+
+### 自定义清单
 
 ```json
 {
-  "version": "1.2.0",
+  "version": "1.3.0",
   "notes": "这一版修了哪些问题",
-  "downloadUrl": "https://example.com/dsh-console-1.2.0.zip"
+  "downloadUrl": "https://example.com/dsh-desktop-console-1.3.0-setup.exe",
+  "sha256": "64 位十六进制哈希",
+  "size": 104857600
 }
 ```
 
-- `version` 必填，支持 `1.2.3`、`v1.2.3`、`1.2.3-rc.1` 这类写法。
-- `downloadUrl` 可选，支持 `https://` 页面/安装包或本地文件；留空时只提示有新版，不会假装能更新。
-- 远程清单（`https://` 或 `http://127.0.0.1`）里的 `downloadUrl` 必须是 https 地址，指向本地文件会被拒绝；
-  本地清单（文件路径）不受此限制，方便内网/离线分发。
-- 有新版时弹窗让你选择「现在更新（打开下载地址）」或「稍后」，不会静默下载或覆盖当前程序。
-- 源代码目录自带一个 `update.json` 模板，默认版本与当前程序一致；发布新版时修改它或换成一个远程清单。
-- 更新源填 https 链接最省事（例如 GitHub Release 上的清单），本地相对路径按「配置文件所在目录」解析，所以打包版请写绝对路径或 URL。
+- `version` 必填，支持 `1.3.0`、`v1.3.0`、`1.3.0-rc.1` 这类写法。
+- `downloadUrl` 必填才会提示下载；远程清单里的地址必须是 https（本机回环可用 http），指向本地文件会被拒绝。
+- **`sha256` 决定能不能一键装**：有哈希才走「下载 → 校验 → 静默安装 → 自动重启」；
+  没有哈希、或校验不通过，只打开下载页，不会执行任何 exe。
+- 安装包上限 512 MB，超过直接拒收。
+
+`node scripts/release.mjs` 会自动生成带 `sha256` / `size` 的 `update.json`，不需要手写。
 
 ## 目录结构
 
 ```
-main.js              主进程编排：窗口 / 状态机 / 命令执行 / IPC
-preload.js           contextBridge 安全桥
-lib/util.js          纯函数：地址解析、token 打码、版本比较
-lib/config.js        配置默认值、校验、原子写入、路径解析与迁移
-lib/logbuf.js        日志环形缓冲与批量推送
-lib/tailer.js        日志文件跟随（增量读取、断行处理）
-lib/text-decoder.js  UTF-8 / GBK 流式解码
-lib/probe.js         端口探测、PID 反查、进程名解析
-lib/updater.js       更新清单读取、版本比对、下载地址白名单
-lib/window-state.js  窗口尺寸/位置记忆
-renderer/            界面结构、样式与交互逻辑
-test/                单元测试（node --test）
-scripts/smoke.mjs    端到端冒烟：真实启动应用并检查桥接口/日志/配置
-scripts/pack.mjs     可复现打包：产出 dist/DSH 桌面控制台-<版本>/
-config.json          你的配置（源码版默认在这里；打包版在 %APPDATA%）
-update.json          更新清单模板（可改成远程地址）
-启动控制器.bat       双击即用
+main.js               主进程编排：窗口 / 状态机 / 命令执行 / IPC / 更新
+preload.js            contextBridge 安全桥
+lib/util.js           纯函数：地址解析、token 打码、版本比较
+lib/config.js         配置默认值、校验、原子写入、路径解析与迁移
+lib/logbuf.js         日志环形缓冲与批量推送
+lib/tailer.js         日志文件跟随（增量读取、断行处理）
+lib/text-decoder.js   UTF-8 / GBK 流式解码
+lib/probe.js          端口探测、PID 反查、进程名解析
+lib/updater.js        更新源解析（GitHub Releases / 清单）、版本比对、下载地址白名单
+lib/installer.js      下载安装包、SHA-256 校验、生成「退出后静默安装并重启」脚本
+lib/window-state.js   窗口尺寸/位置记忆
+renderer/             界面结构、样式与交互逻辑
+test/                 单元测试（node --test）
+scripts/release.mjs   一条命令：校验 → 构建 → 校验 exe 版本 → 生成 update.json →（可选）发 Release
+scripts/smoke.mjs     端到端冒烟：真实启动应用并检查桥接口/日志/配置
+electron-builder.yml  打包与安装器配置（asar、NSIS、图标、产物命名）
+build/                构建资源：app.ico、installer.nsh（升级时清理旧版残留）
+.github/workflows/    打 tag 时在 windows-latest 上构建并存档产物
+release/              构建产物（setup.exe / win-unpacked / update.json），不入库
+config.json           你的配置（源码版默认在这里；安装版在 %APPDATA%）
+update.json           本次版本的更新清单（由 release.mjs 生成）
+启动控制器.bat        双击即用（源码态）
 ```
 
 ## 快捷键
@@ -146,20 +170,41 @@ update.json          更新清单模板（可改成远程地址）
 
 ```bash
 npm run check     # 全部 JS 语法检查
-npm test          # 单元测试：配置归一化、版本比较、更新地址白名单、日志缓冲、GBK 解码
+npm test          # 单元测试
 npm run verify    # 上面两步一起跑
-node scripts/smoke.mjs                      # 端到端：启动真实窗口，检查桥接口、日志渲染、配置读写、快捷键
-SMOKE_EXE="dist/…/DSH 桌面控制台.exe" node scripts/smoke.mjs   # 对打包产物做同样检查
-node scripts/pack.mjs                       # 打包到 dist/DSH 桌面控制台-<version>/
+node scripts/smoke.mjs                                          # 端到端：真实窗口 + 桥接口 + 日志 + 快捷键
+SMOKE_EXE="release/win-unpacked/DSH 桌面控制台.exe" node scripts/smoke.mjs   # 对打包产物做同样检查
+
+npm run build            # 安装包 + update.json → release/dsh-desktop-console-<version>-setup.exe
+npm run build:publish    # 构建后上传 GitHub Release（需要 GITHUB_TOKEN）
+node scripts/release.mjs --skip-tests --skip-build   # 只按现有产物重算 update.json
 ```
 
-冒烟脚本会用一个临时 `--user-data-dir` 启动，不会碰你正在用的配置；跑完自动结束进程。
+打包流程自带这些校验：`package.json` 版本必须在 `CHANGELOG.md` 里有对应小节；构建后读 exe 的资源版本，
+必须等于 `package.json`；`app.asar` 必须存在且没有裸露的 `resources/app`；上传后用 GitHub 返回的
+`digest` 与本地 sha256 交叉校验。
+
+冒烟脚本用临时 `--user-data-dir` 启动，不会碰你正在用的配置；跑完自动结束进程。
+
+### 代码签名（可选）
+
+不配置证书时安装包没有签名，首次运行可能被 SmartScreen 拦一下。两种做法：
+
+```powershell
+# 1) 自签名（只对信任了你证书的机器有效）
+powershell -ExecutionPolicy Bypass -File scripts/make-signing-cert.ps1
+$env:CSC_LINK = "build\signing\codesign.pfx"; $env:CSC_KEY_PASSWORD = "dsh-console-local"
+npm run build
+
+# 2) 商业证书：把 .pfx 路径与密码设成同样的 CSC_LINK / CSC_KEY_PASSWORD 即可
+```
 
 ## 已知限制
 
 - 端口占用识别只按进程名 `node.exe` 判断；如果另一个 Node 程序占用了同一端口，仍可能被当作 dsh。
-- 检测更新只负责发现版本并打开下载地址，不会自动下载覆盖，也没有代码签名校验（要真正「自动更新」需要接入签名更新器）。
-  远程清单（https）只允许指向 https 下载地址，且拒绝指向本地文件，避免清单把用户引到本机任意可执行文件。
+- 更新能自动安装的前提是清单/Release 提供了 `sha256`，且仓库可访问（私有仓库要配令牌）；
+  否则只提示版本并打开下载页。安装过程会提权（NSIS 装到 Program Files），需要点一次 UAC。
+- 未配置代码签名证书时，安装包在别的机器上仍会被 SmartScreen 提示「未知发布者」。
 - 状态探测只看 TCP 端口是否可连接，不代表 HTTP 一定通过鉴权（dsh 的根路径在没有 token 时返回 401）。
 - 界面日志上限 2000 行（原来是 4000），超出后丢弃最早的；需要完整历史请用「导出日志」或查看原始日志文件。
 - 没有托盘图标与开机自启；关窗即退出（dsh 本身不受影响）。

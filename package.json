@@ -1,20 +1,30 @@
 {
   "name": "dsh-desktop-console",
   "productName": "DSH 桌面控制台",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "description": "DSH 本地服务的桌面控制器：启动 / 停止 / 重启 / 打开 Web 页面，并实时监控日志",
+  "author": {
+    "name": "kk2792279238",
+    "email": "kk2792279238@users.noreply.github.com"
+  },
+  "homepage": "https://github.com/kk2792279238/dsh-desktop-console",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check preload.js && node --check lib/util.js && node --check lib/config.js && node --check lib/logbuf.js && node --check lib/tailer.js && node --check lib/text-decoder.js && node --check lib/probe.js && node --check lib/updater.js && node --check lib/window-state.js && node --check renderer/renderer.js",
+    "check": "node --check main.js && node --check preload.js && node --check lib/util.js && node --check lib/config.js && node --check lib/logbuf.js && node --check lib/tailer.js && node --check lib/text-decoder.js && node --check lib/probe.js && node --check lib/updater.js && node --check lib/installer.js && node --check lib/window-state.js && node --check renderer/renderer.js",
     "test": "node --test",
-    "verify": "npm run check && npm run test"
+    "verify": "npm run check && npm run test",
+    "smoke": "node scripts/smoke.mjs",
+    "build:dir": "electron-builder --win --x64 --dir",
+    "build": "node scripts/release.mjs",
+    "build:publish": "node scripts/release.mjs --publish"
   },
   "engines": {
     "node": ">=22.12.0"
   },
   "devDependencies": {
-    "electron": "^45.2.3"
+    "electron": "^45.2.3",
+    "electron-builder": "^26.18.0"
   }
 }

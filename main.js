@@ -14,6 +14,7 @@ const { Tailer } = require('./lib/tailer');
 const { makeTextDecoder } = require('./lib/text-decoder');
 const probe = require('./lib/probe');
 const updater = require('./lib/updater');
+const installer = require('./lib/installer');
 const windowState = require('./lib/window-state');
 
 const IS_WIN = process.platform === 'win32';
@@ -595,6 +596,19 @@ async function findTokenUrl() {
 
 /* ---------- 更新 ---------- */
 
+// 令牌只从环境变量或 userData 下单独的令牌文件读取，不写进 config.json：
+// 配置文件会被复制、备份、随手发出来，令牌不该跟着跑。
+function updateToken() {
+  const env = util.safeString(process.env.DSH_GITHUB_TOKEN || process.env.GITHUB_TOKEN).trim();
+  if (env) return env;
+  try {
+    const file = path.join(app.getPath('userData'), 'github-token.txt');
+    return util.safeString(fs.readFileSync(file, 'utf8')).trim();
+  } catch (err) {
+    return '';
+  }
+}
+
 async function checkUpdate() {
   if (updateChecking) return { ok: false, message: '正在检测更新，请稍候。' };
 
@@ -604,10 +618,17 @@ async function checkUpdate() {
       feed: state.config.updateFeed,
       currentVersion: app.getVersion(),
       configPath: CONFIG_PATH,
+      token: updateToken(),
       userAgent: 'DSH-Desktop-Console/' + app.getVersion()
     });
     lastUpdate = result.ok && result.hasUpdate
-      ? { latest: result.latest, current: result.current, notes: result.notes, target: result.target }
+      ? {
+          latest: result.latest,
+          current: result.current,
+          notes: result.notes,
+          target: result.target,
+          canInstall: Boolean(result.canInstall)
+        }
       : null;
     pushLog('system', '[控制台] 更新检查：' + result.message);
     return {
@@ -617,11 +638,77 @@ async function checkUpdate() {
       hasUpdate: Boolean(result.hasUpdate),
       notes: result.notes,
       hasDownload: Boolean(result.hasDownload),
+      canInstall: Boolean(result.canInstall),
       message: result.message
     };
   } finally {
     updateChecking = false;
   }
+}
+
+// 下载 → 校验 → 交给独立脚本「退出后静默安装并重启」。
+// 任一环节不满足（清单无 sha256、命令执行中、非安装态）都直接拒绝，不给半成品留机会。
+async function installUpdate() {
+  if (!lastUpdate || !lastUpdate.target) return { ok: false, message: '请先点「检测更新」。' };
+  if (busyKind) {
+    return { ok: false, message: '当前有「' + (ACTION_LABELS[busyKind] || busyKind) + '」命令在执行，请等它结束后再更新。' };
+  }
+  if (!app.isPackaged) {
+    return { ok: false, message: '源码模式下不自动安装；请用 npm run build 出包后验证。' };
+  }
+  const sha256 = updater.normalizeSha256(lastUpdate.target.sha256);
+  if (!sha256) return { ok: false, message: '更新清单缺少 sha256，已拒绝自动安装，请手动下载安装包。' };
+
+  const dir = path.join(app.getPath('temp'), 'dsh-update-' + Date.now());
+  const fileName = util.safeString(lastUpdate.target.assetName).trim() || 'dsh-console-setup-' + lastUpdate.latest + '.exe';
+  const filePath = path.join(dir, path.basename(fileName));
+  const logPath = path.join(dir, 'update.log');
+
+  pushLog('system', '[控制台] 开始下载 v' + lastUpdate.latest + ' 安装包…');
+  try {
+    const result = await installer.downloadTo(lastUpdate.target.value, filePath, {
+      token: updateToken(),
+      expectedSha256: sha256,
+      userAgent: 'DSH-Desktop-Console/' + app.getVersion(),
+      onProgress: (ratio) => pushLog('system', '[控制台] 下载中 ' + Math.round(ratio * 100) + '%')
+    });
+    pushLog(
+      'system',
+      '[控制台] 安装包校验通过（' + (result.size / 1024 / 1024).toFixed(1) + ' MB，SHA-256 ' + result.sha256.slice(0, 16) + '…），开始安装。'
+    );
+  } catch (err) {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch (cleanupError) {
+      /* 忽略清理失败 */
+    }
+    return { ok: false, message: '更新失败：' + err.message };
+  }
+
+  const scriptPath = path.join(dir, 'apply-update.ps1');
+  try {
+    fs.writeFileSync(
+      scriptPath,
+      installer.buildInstallScript({
+        installerPath: filePath,
+        targetExe: process.execPath,
+        waitPid: process.pid,
+        logPath
+      }),
+      'utf8'
+    );
+    installer.launchInstallScript(scriptPath);
+  } catch (err) {
+    return { ok: false, message: '启动安装脚本失败：' + err.message };
+  }
+
+  pushLog('system', '[控制台] 即将退出并安装 v' + lastUpdate.latest + '，安装完成后会自动重新打开。');
+  quitConfirmed = true;
+  setTimeout(() => {
+    if (child) killTree(child.pid);
+    app.quit();
+  }, 800);
+  return { ok: true, message: '正在安装 v' + lastUpdate.latest + '，控制台会自动重启。' };
 }
 
 async function openUpdate() {
@@ -835,6 +922,7 @@ handle('ctl:web-copy', async () => {
   return { ok: true, token: Boolean(tokenUrl) };
 });
 handle('ctl:update:check', () => checkUpdate());
+handle('ctl:update:install', () => installUpdate());
 handle('ctl:update:open', () => openUpdate());
 handle('ctl:logs:export', async () => {
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
@@ -897,6 +985,12 @@ function boot() {
     syncTails();
     startProbeLoop();
     tickTimer = setInterval(sendState, 30000);
+    // 启动 8 秒后静默查一次更新：不弹窗，只写日志，避免每次开机都被对话框拦一下。
+    if (state.config.updateFeed) {
+      setTimeout(() => {
+        checkUpdate().catch((err) => reportFatal('自动检测更新', err));
+      }, 8000);
+    }
   } catch (err) {
     const file = reportFatal('启动失败', err);
     try {

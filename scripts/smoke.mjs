@@ -2,9 +2,14 @@
 // 桥接口可用、配置已加载、日志区已渲染、IPC 来源校验没有误伤。
 // 用法：node scripts/smoke.mjs
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
+
+const EXPECTED_VERSION = JSON.parse(
+  fs.readFileSync(path.join(import.meta.dirname, '..', 'package.json'), 'utf8')
+).version;
 
 const PORT = Number(process.env.SMOKE_CDP_PORT || 9333);
 const ELECTRON = path.join('node_modules', 'electron', 'dist', 'electron.exe');
@@ -173,7 +178,9 @@ async function main() {
 
     if (bridge.bridgeType !== 'object') failures.push('preload 桥未注入');
     if (!bridge.stateKeys || bridge.stateKeys.length === 0) failures.push('getState 返回空（IPC 可能被来源校验拦掉）');
-    if (bridge.version !== '1.2.0') failures.push('版本号不是 1.2.0，实际：' + bridge.version);
+    if (bridge.version !== EXPECTED_VERSION) {
+      failures.push('版本号不是 ' + EXPECTED_VERSION + '，实际：' + bridge.version);
+    }
     if (!bridge.configPath) failures.push('configPath 为空');
     if (bridge.logCount < 0) failures.push('getLogs 调用失败');
     if (bridge.domLines !== bridge.logCount) {
@@ -181,7 +188,9 @@ async function main() {
     }
     if (!configSave.ok) failures.push('saveConfig 调用失败');
     if (!guards.filterFocused) failures.push('Ctrl+F 快捷键未生效');
-    if (!/^v1\.2\.0/.test(bridge.footer)) failures.push('页脚版本显示异常：' + bridge.footer);
+    if (!new RegExp('^v' + EXPECTED_VERSION.replace(/\./g, '\\.')).test(bridge.footer)) {
+      failures.push('页脚版本显示异常：' + bridge.footer);
+    }
     // 安装态必须把配置放在 userData，不能落到安装目录（那正是之前两份配置打架的根源）。
     if (PACKAGED_EXE && path.dirname(bridge.configPath || '') !== USER_DATA) {
       failures.push('安装态配置未落在 userData：' + bridge.configPath);
