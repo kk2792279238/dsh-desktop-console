@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'" />
+  <title>DSH 桌面控制台</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="statusbar">
+    <div class="brand">
+      <span class="led"></span>
+      <span class="brand-title">DeepSeek Harness</span>
+      <span class="brand-sub">桌面控制台</span>
+    </div>
+    <div class="status-group">
+      <span id="statusDot" class="dot off"></span>
+      <span id="statusText" class="status-text off">未运行</span>
+      <span class="divider">|</span>
+      <span class="kv">PID <b id="pidText">—</b></span>
+      <span class="divider">|</span>
+      <span class="kv">观测时长 <b id="uptimeText" title="从控制台首次探测到该服务开始计时">—</b></span>
+      <span class="divider">|</span>
+      <span class="kv">Web <b id="webText">—</b></span>
+      <span id="webBadge" class="badge"></span>
+    </div>
+  </header>
+
+  <section class="config">
+    <div class="field">
+      <label for="startInput">启动命令</label>
+      <input id="startInput" type="text" spellcheck="false" autocomplete="off"
+             placeholder="例如: powershell -File launcher.ps1 -Headless    或    node server.js" />
+    </div>
+    <div class="field">
+      <label for="cwdInput">工作目录</label>
+      <input id="cwdInput" type="text" spellcheck="false" autocomplete="off"
+             placeholder="留空表示使用控制器所在目录" />
+      <button id="pickCwdBtn" class="btn ghost small">选择…</button>
+      <button id="saveBtn" class="btn ghost small">保存配置</button>
+      <span id="hint" class="hint"></span>
+    </div>
+    <details class="advanced">
+      <summary>高级：停止 / 重启命令、Web 地址与日志文件</summary>
+      <div class="field">
+        <label for="stopInput">停止命令</label>
+        <input id="stopInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="例如: powershell -File launcher.ps1 -Headless -Stop（留空则禁用停止按钮）" />
+      </div>
+      <div class="field">
+        <label for="restartInput">重启命令</label>
+        <input id="restartInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="例如: powershell -File launcher.ps1 -Headless -Restart（留空则禁用重启按钮）" />
+      </div>
+      <div class="field">
+        <label for="webUrlInput">Web 地址</label>
+        <input id="webUrlInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="http://127.0.0.1:3080" />
+      </div>
+      <div class="field">
+        <label for="updateFeedInput">更新源</label>
+        <input id="updateFeedInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="update.json 或 https://example.com/update.json" />
+      </div>
+      <div class="field">
+        <label for="logsInput">日志文件</label>
+        <input id="logsInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="相对工作目录，多个用逗号分隔，例如: dsh-web.out.log, dsh-web.err.log" />
+      </div>
+    </details>
+  </section>
+
+  <section class="actions">
+    <button id="startBtn" class="btn primary">启动</button>
+    <button id="stopBtn" class="btn danger">停止</button>
+    <button id="restartBtn" class="btn warn">重启</button>
+    <button id="cancelBtn" class="btn ghost small" hidden>取消命令</button>
+    <button id="openWebBtn" class="btn info">打开 Web 页面</button>
+    <button id="copyWebBtn" class="btn ghost small">复制访问地址</button>
+    <button id="checkUpdateBtn" class="btn ghost small">检测更新</button>
+    <span class="spacer"></span>
+    <label class="toggle"><input id="followToggle" type="checkbox" checked /><span>自动滚动</span></label>
+    <button id="clearBtn" class="btn ghost">清空日志</button>
+  </section>
+
+  <section class="logbar">
+    <input id="filterInput" class="filter" type="text" spellcheck="false" autocomplete="off"
+           placeholder="筛选日志（不区分大小写的子串匹配）" />
+    <label class="toggle"><input id="timeToggle" type="checkbox" /><span>时间戳</span></label>
+    <span id="logCount" class="log-count">0 行</span>
+    <button id="exportBtn" class="btn ghost small">导出日志</button>
+  </section>
+
+  <main class="logwrap">
+    <div id="log" class="log" role="log" aria-live="polite"></div>
+  </main>
+
+  <footer class="footer">
+    <span id="footerLeft">配置读取中…</span>
+    <span id="footerRight">状态按端口探测真实进程，「停止」会结束正在运行的 dsh</span>
+  </footer>
+
+  <script src="renderer.js"></script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+{
+  "startCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File \"<项目目录>\\launcher.ps1\" -Headless",
+  "stopCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File \"<项目目录>\\launcher.ps1\" -Headless -Stop",
+  "restartCommand": "powershell -NoProfile -ExecutionPolicy Bypass -File \"<项目目录>\\launcher.ps1\" -Headless -Restart",
+  "cwd": "<项目目录>",
+  "webUrl": "http://127.0.0.1:3080",
+  "updateFeed": "update.json",
+  "logFiles": [
+    "web.out.log",
+    "web.err.log"
+  ],
+  "env": {}
+}

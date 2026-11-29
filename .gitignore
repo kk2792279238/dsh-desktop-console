@@ -1,0 +1,10 @@
+node_modules/
+dist/
+out/
+release/
+*.log
+config.json
+*.exe
+*.zip
+config.json.bad-*
+.dsh-console-write-*.tmp

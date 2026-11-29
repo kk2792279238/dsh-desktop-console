@@ -1,0 +1,5 @@
+{
+  "version": "1.1.0",
+  "notes": "当前版本。发布新版时把 version 改成新版本号，并把 downloadUrl 指向安装包或发布页。",
+  "downloadUrl": ""
+}
