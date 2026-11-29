@@ -18,6 +18,8 @@ contextBridge.exposeInMainWorld('consoleApi', {
   checkUpdate: () => ipcRenderer.invoke('ctl:update:check'),
   installUpdate: () => ipcRenderer.invoke('ctl:update:install'),
   openUpdate: () => ipcRenderer.invoke('ctl:update:open'),
+  checkDshUpdate: () => ipcRenderer.invoke('ctl:dsh:check'),
+  applyDshUpdate: (version) => ipcRenderer.invoke('ctl:dsh:apply', version),
   onState: (callback) => {
     const handler = (_event, snapshot) => callback(snapshot);
     ipcRenderer.on('ctl:state', handler);

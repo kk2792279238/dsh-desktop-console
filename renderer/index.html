@@ -64,6 +64,16 @@
                placeholder="update.json 或 https://example.com/update.json" />
       </div>
       <div class="field">
+        <label for="dshRepoInput">dsh 仓库目录</label>
+        <input id="dshRepoInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="留空表示沿用工作目录，例如 C:\Users\Administrator\deepseek-harness" />
+      </div>
+      <div class="field">
+        <label for="gitProxyInput">git 代理</label>
+        <input id="gitProxyInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="留空则读 HTTPS_PROXY，并自动探测本机常见代理端口，例如 http://127.0.0.1:7897" />
+      </div>
+      <div class="field">
         <label for="logsInput">日志文件</label>
         <input id="logsInput" type="text" spellcheck="false" autocomplete="off"
                placeholder="相对工作目录，多个用逗号分隔，例如: dsh-web.out.log, dsh-web.err.log" />
@@ -79,6 +89,8 @@
     <button id="openWebBtn" class="btn info">打开 Web 页面</button>
     <button id="copyWebBtn" class="btn ghost small">复制访问地址</button>
     <button id="checkUpdateBtn" class="btn ghost small">检测更新</button>
+    <button id="dshUpdateBtn" class="btn ghost small"
+            title="检测并升级 dsh 本体（git 仓库）。会自动暂存你的本地改动，失败回滚">更新 dsh</button>
     <span class="spacer"></span>
     <label class="toggle"><input id="followToggle" type="checkbox" checked /><span>自动滚动</span></label>
     <button id="clearBtn" class="btn ghost">清空日志</button>

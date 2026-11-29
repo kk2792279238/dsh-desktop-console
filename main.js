@@ -15,6 +15,7 @@ const { makeTextDecoder } = require('./lib/text-decoder');
 const probe = require('./lib/probe');
 const updater = require('./lib/updater');
 const installer = require('./lib/installer');
+const dshUpdate = require('./lib/dsh-update');
 const windowState = require('./lib/window-state');
 
 const IS_WIN = process.platform === 'win32';
@@ -25,7 +26,7 @@ const TOKEN_SCAN_MAX = 1024 * 1024;
 const CHILD_LINE_MAX = 64 * 1024;
 const APP_INDEX_URL = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
 
-const ACTION_LABELS = { start: '启动', stop: '停止', restart: '重启' };
+const ACTION_LABELS = { start: '启动', stop: '停止', restart: '重启', 'dsh-update': 'dsh 更新' };
 
 let win = null;
 let child = null;
@@ -37,6 +38,10 @@ let CONFIG_MODE = 'dev';
 let quitConfirmed = false;
 let lastUpdate = null;
 let updateChecking = false;
+// dsh 本体更新：检查与执行分开，执行期间复用 busyKind 让启停按钮同时不可点。
+let lastDshUpdate = null;
+let dshChecking = false;
+let dshUpdateRunning = false;
 let polling = false;
 let pendingForce = false;
 let reloadTimes = [];
@@ -235,7 +240,9 @@ function snapshot() {
     configError: state.configError,
     tokenReady: Boolean(state.tokenUrl),
     version: app.getVersion(),
-    updateFeed: state.config.updateFeed
+    updateFeed: state.config.updateFeed,
+    dshRepo: dshRepoDir(),
+    dshUpdating: dshUpdateRunning
   };
 }
 
@@ -594,6 +601,243 @@ async function findTokenUrl() {
   return null;
 }
 
+/* ---------- dsh 本体更新 ---------- */
+// 与上面的「控制台自身更新」完全分开：那条链路读 GitHub Release 的安装包，
+// 这条链路直接操作 dsh 的 git 仓库（checkout 上游 tag + pnpm install）。
+// 之所以拆开，是因为 dsh 的源码可能带着用户的定制改动，必须先 stash 再动工作区。
+
+// 仓库位置：显式配置优先，否则沿用工作目录（dsh 就装在工作目录里）。
+function dshRepoDir() {
+  const configured = util.safeString(state.config.dshRepo).trim();
+  return configured || workDir();
+}
+
+async function checkDshUpdate() {
+  if (dshChecking) return { ok: false, message: '正在检测 dsh 版本，请稍候。' };
+  dshChecking = true;
+  const repoDir = dshRepoDir();
+  try {
+    const result = await dshUpdate.checkForDshUpdate({
+      repoDir,
+      proxy: dshUpdate.resolveProxy(state.config)
+    });
+    lastDshUpdate = result.ok ? result : null;
+    pushLog('system', '[控制台] dsh 更新检查：' + result.message);
+    if (result.local && result.local.ok) {
+      const local = result.local;
+      pushLog(
+        'system',
+        '[控制台] 当前 dsh ' +
+          (local.version || '?') +
+          ' · ' +
+          (local.shortSha || '') +
+          (local.detached ? '（detached HEAD）' : '（' + (local.branch || '?') + '）') +
+          ' · 未提交改动 ' +
+          local.dirtyTracked +
+          ' 个文件' +
+          (local.untracked ? '，未跟踪 ' + local.untracked + ' 个' : '')
+      );
+      if (result.autoProxy) {
+        pushLog(
+          'system',
+          '[控制台] 已自动经代理 ' + result.autoProxy + ' 访问上游；把该地址填进「git 代理」可省掉每次探测。'
+        );
+      }
+    }
+    return {
+      ok: result.ok,
+      current: result.current || '',
+      latest: result.latest ? result.latest.version : '',
+      tag: result.latest ? result.latest.tag : '',
+      hasUpdate: Boolean(result.hasUpdate),
+      message: result.message,
+      local: result.local && result.local.ok
+        ? {
+            version: result.local.version,
+            shortSha: result.local.shortSha,
+            branch: result.local.branch,
+            detached: result.local.detached,
+            dirtyTracked: result.local.dirtyTracked,
+            untracked: result.local.untracked,
+            repoDir: result.local.repoDir
+          }
+        : null
+    };
+  } catch (err) {
+    lastDshUpdate = null;
+    const message = '检测 dsh 版本出错：' + err.message;
+    pushLog('stderr', '[控制台] ' + message);
+    return { ok: false, message };
+  } finally {
+    dshChecking = false;
+  }
+}
+
+// 逐条执行，输出实时进日志区；child 指向当前步骤，取消按钮能打断。
+function runUpdateStep(file, args, cwd) {
+  return new Promise((resolve) => {
+    let proc;
+    try {
+      proc = spawn(file, args, { cwd, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      resolve({ code: -1, error: err.message });
+      return;
+    }
+    child = proc;
+    pipeChildOutput(proc.stdout, 'dsh 更新', 'print');
+    pipeChildOutput(proc.stderr, 'dsh 更新', 'stderr');
+    proc.on('error', (err) => resolve({ code: -1, error: err.message }));
+    proc.on('exit', (code, signal) => {
+      if (child === proc) child = null;
+      resolve({ code: signal ? -1 : code, signal });
+    });
+  });
+}
+
+async function gitStep(args, cwd, label) {
+  const proxy = dshUpdate.resolveProxy(state.config);
+  pushLog('system', '[控制台] ' + label + '：git ' + args.join(' '));
+  return runUpdateStep('git', dshUpdate.withProxy(proxy).concat(args), cwd);
+}
+
+async function pnpmInstallStep(cwd) {
+  pushLog('system', '[控制台] 安装依赖：pnpm install --frozen-lockfile（首次可能要几分钟）');
+  if (IS_WIN) {
+    // pnpm 在 Windows 上是 .cmd，Node 不能直接 spawn 批处理，交给 cmd 执行。
+    return runUpdateStep(process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', 'pnpm install --frozen-lockfile'], cwd);
+  }
+  return runUpdateStep('pnpm', ['install', '--frozen-lockfile'], cwd);
+}
+
+// apply 成功说明改动已经回到工作区，此时删掉 stash 条目等价于 stash pop；
+// 冲突就保留，绝不把唯一一份本地改动丢掉。
+async function restoreStash(cwd) {
+  const applied = await gitStep(['stash', 'apply', 'stash@{0}'], cwd, '恢复本地改动');
+  if (applied.code !== 0) return { ok: false };
+  const dropped = await gitStep(['stash', 'drop', 'stash@{0}'], cwd, '清理已恢复的暂存条目');
+  if (dropped.code !== 0) {
+    pushLog('stderr', '[控制台] stash 条目未能自动清理，可手动执行：git stash drop stash@{0}');
+  }
+  return { ok: true };
+}
+
+async function applyDshUpdate(targetVersion) {
+  if (dshUpdateRunning) return { ok: false, message: 'dsh 更新正在进行，请稍候。' };
+  if (busyKind) {
+    return {
+      ok: false,
+      message: '当前有「' + (ACTION_LABELS[busyKind] || busyKind) + '」命令在执行，请等它结束后再更新。'
+    };
+  }
+  if (!lastDshUpdate || !lastDshUpdate.ok || !lastDshUpdate.latest) {
+    return { ok: false, message: '请先点「更新 dsh」检测版本。' };
+  }
+  const target = lastDshUpdate.latest;
+  const wanted = util.safeString(targetVersion).trim();
+  if (wanted && wanted !== target.version) {
+    return { ok: false, message: '目标版本已变化（界面为 v' + wanted + '，实际 v' + target.version + '），请重新检测。' };
+  }
+
+  const local = lastDshUpdate.local;
+  const plan = dshUpdate.buildUpdatePlan(local, target);
+  if (!plan.ok) return plan;
+
+  const cwd = local.repoDir;
+  dshUpdateRunning = true;
+  busyKind = 'dsh-update';
+  sendState();
+
+  pushLog('system', '');
+  pushLog('system', '[控制台] === 更新 dsh：v' + plan.fromVersion + ' → v' + plan.toVersion + '（' + plan.toTag + '）===');
+  pushLog('system', '[控制台] 仓库：' + cwd + '（当前 ' + String(plan.fromSha).slice(0, 7) + '）');
+
+  let stashed = false;
+  let checkedOut = false;
+
+  const rollback = async (reason) => {
+    pushLog('stderr', '[控制台] 更新中止：' + reason);
+    if (checkedOut) {
+      pushLog('system', '[控制台] 回滚到 ' + String(plan.fromSha).slice(0, 7) + ' …');
+      const back = await gitStep(['checkout', '--detach', plan.fromSha], cwd, '回滚版本');
+      if (back.code !== 0) {
+        pushLog('stderr', '[控制台] 自动回滚失败，请手动执行：git -C "' + cwd + '" checkout ' + plan.fromSha);
+      }
+    }
+    if (stashed) {
+      const restored = await restoreStash(cwd);
+      if (restored.ok) {
+        stashed = false;
+        pushLog('system', '[控制台] 本地改动已恢复。');
+      } else {
+        pushLog('stderr', '[控制台] 本地改动仍在 stash@{0}，恢复命令：git stash apply stash@{0}');
+      }
+    }
+    dshUpdateRunning = false;
+    busyKind = null;
+    sendState();
+    kickProbe(300);
+    return { ok: false, message: reason };
+  };
+
+  try {
+    if (plan.needsStash) {
+      pushLog('system', '[控制台] 本地有 ' + local.dirtyTracked + ' 个文件的未提交改动，先 stash 暂存（不会丢）。');
+      const r = await gitStep(['stash', 'push', '-m', plan.stashMessage], cwd, '暂存本地改动');
+      if (r.code !== 0) return rollback('暂存本地改动失败');
+      stashed = true;
+    }
+
+    const fetched = await gitStep(['fetch', 'origin', '--tags', '--prune'], cwd, '拉取上游标签');
+    if (fetched.code !== 0) return rollback('拉取上游标签失败（网络或代理问题）');
+
+    const switched = await gitStep(['checkout', '--detach', plan.toTag], cwd, '切换到 ' + plan.toTag);
+    if (switched.code !== 0) return rollback('切换到 ' + plan.toTag + ' 失败');
+    checkedOut = true;
+
+    const installed = await pnpmInstallStep(cwd);
+    if (installed.code !== 0) return rollback('依赖安装失败（退出码 ' + installed.code + '）');
+
+    if (stashed) {
+      const restore = await restoreStash(cwd);
+      if (restore.ok) {
+        stashed = false;
+        pushLog('system', '[控制台] 本地改动已重新应用。');
+      } else {
+        // 冲突时保留 stash：宁可留一份等用户决定，也不能把唯一一份改动 drop 掉。
+        pushLog('stderr', '[控制台] 本地改动与新版本冲突，已保留在 stash@{0}（未删除）。');
+        pushLog('stderr', '[控制台] 查看：git stash show -p stash@{0}；确认无需保留后再 git stash drop');
+      }
+    }
+
+    const after = await dshUpdate.readLocalState({ repoDir: cwd });
+    const version = (after.ok && after.version) || plan.toVersion;
+    pushLog('system', '[控制台] dsh 已更新到 v' + version + '（' + String(plan.toSha).slice(0, 7) + '）。');
+    pushLog('system', '[控制台] 点「重启」使新版本生效；launcher 会自动重建前端产物，首次启动会慢一些。');
+
+    // 版本换了，之前从日志里提取的 token 一定失效。
+    state.tokenUrl = null;
+    state.tokenPid = null;
+
+    dshUpdateRunning = false;
+    busyKind = null;
+    sendState();
+    kickProbe(300);
+
+    return {
+      ok: true,
+      version,
+      fromVersion: plan.fromVersion,
+      stashKept: stashed,
+      message:
+        'dsh 已更新到 v' + version +
+        (stashed ? '（本地改动保留在 stash@{0}，需手动处理冲突）' : '') +
+        '，点「重启」后生效'
+    };
+  } catch (err) {
+    return rollback('执行出错：' + err.message);
+  }
+}
+
 /* ---------- 更新 ---------- */
 
 // 令牌只从环境变量或 userData 下单独的令牌文件读取，不写进 config.json：
@@ -924,6 +1168,8 @@ handle('ctl:web-copy', async () => {
 handle('ctl:update:check', () => checkUpdate());
 handle('ctl:update:install', () => installUpdate());
 handle('ctl:update:open', () => openUpdate());
+handle('ctl:dsh:check', () => checkDshUpdate());
+handle('ctl:dsh:apply', (event, version) => applyDshUpdate(version));
 handle('ctl:logs:export', async () => {
   const stamp = new Date().toISOString().replace(/[:T]/g, '-').slice(0, 19);
   const options = {

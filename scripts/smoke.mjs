@@ -151,7 +151,10 @@ async function main() {
         domLines: document.querySelectorAll('#log .line').length,
         footer: document.getElementById('footerLeft').textContent,
         status: document.getElementById('statusText').textContent,
-        startDisabled: document.getElementById('startBtn').disabled
+        startDisabled: document.getElementById('startBtn').disabled,
+        dshBridge: typeof window.consoleApi.checkDshUpdate === 'function' &&
+          typeof window.consoleApi.applyDshUpdate === 'function',
+        dshButton: Boolean(document.getElementById('dshUpdateBtn'))
       };
     })()`);
 
@@ -187,6 +190,8 @@ async function main() {
       failures.push('DOM 日志行数(' + bridge.domLines + ') 与主进程日志数(' + bridge.logCount + ') 不一致');
     }
     if (!configSave.ok) failures.push('saveConfig 调用失败');
+    if (!bridge.dshBridge) failures.push('dsh 更新桥接口缺失（checkDshUpdate/applyDshUpdate）');
+    if (!bridge.dshButton) failures.push('界面上没有「更新 dsh」按钮');
     if (!guards.filterFocused) failures.push('Ctrl+F 快捷键未生效');
     if (!new RegExp('^v' + EXPECTED_VERSION.replace(/\./g, '\\.')).test(bridge.footer)) {
       failures.push('页脚版本显示异常：' + bridge.footer);

@@ -14,6 +14,8 @@ const el = {
   cwdInput: document.getElementById('cwdInput'),
   webUrlInput: document.getElementById('webUrlInput'),
   updateFeedInput: document.getElementById('updateFeedInput'),
+  dshRepoInput: document.getElementById('dshRepoInput'),
+  gitProxyInput: document.getElementById('gitProxyInput'),
   logsInput: document.getElementById('logsInput'),
   saveBtn: document.getElementById('saveBtn'),
   pickCwdBtn: document.getElementById('pickCwdBtn'),
@@ -25,6 +27,7 @@ const el = {
   openWebBtn: document.getElementById('openWebBtn'),
   copyWebBtn: document.getElementById('copyWebBtn'),
   checkUpdateBtn: document.getElementById('checkUpdateBtn'),
+  dshUpdateBtn: document.getElementById('dshUpdateBtn'),
   clearBtn: document.getElementById('clearBtn'),
   exportBtn: document.getElementById('exportBtn'),
   followToggle: document.getElementById('followToggle'),
@@ -84,6 +87,8 @@ function fillConfig(config) {
   el.cwdInput.value = config.cwd || '';
   el.webUrlInput.value = config.webUrl || '';
   el.updateFeedInput.value = config.updateFeed || '';
+  el.dshRepoInput.value = config.dshRepo || '';
+  el.gitProxyInput.value = config.gitProxy || '';
   el.logsInput.value = (config.logFiles || []).join(', ');
 }
 
@@ -165,6 +170,12 @@ function render(next) {
   el.checkUpdateBtn.title = !hasUpdateFeed
     ? '请先在高级设置里填写更新源（github:owner/repo 或 update.json 的地址）'
     : '检查更新，发现新版本时可下载安装（含 SHA-256 校验）';
+
+  // dsh 更新会操作 git 工作区，与启停命令互斥；执行中由主进程的 busy 兜底。
+  el.dshUpdateBtn.disabled = busy;
+  el.dshUpdateBtn.title = busy
+    ? '有命令正在执行，稍后再试'
+    : '检测并升级 dsh 本体（git 仓库）。会自动暂存你的本地改动，失败回滚';
 
   if (next.configError) {
     el.footerLeft.textContent = 'v' + (next.version || '?') + ' · 配置异常：' + next.configError;
@@ -406,6 +417,59 @@ el.checkUpdateBtn.addEventListener('click', async () => {
   }
 });
 
+el.dshUpdateBtn.addEventListener('click', async () => {
+  const label = el.dshUpdateBtn.textContent;
+  el.dshUpdateBtn.disabled = true;
+  el.dshUpdateBtn.textContent = '检测中…';
+  try {
+    const result = await api.checkDshUpdate();
+    if (!result || result.ok === false) {
+      flashHint((result && result.message) || '检测 dsh 版本失败', 'error');
+      return;
+    }
+    const local = result.local || {};
+    if (!result.hasUpdate) {
+      flashHint(result.message || 'dsh 已是最新版本 v' + result.current);
+      return;
+    }
+
+    const dirty = Number(local.dirtyTracked) || 0;
+    const lines = [
+      '发现 dsh 新版本 v' + result.latest + '（当前 v' + result.current + '）。',
+      '',
+      '仓库：' + (local.repoDir || ''),
+      '当前提交：' + (local.shortSha || '?') + (local.detached ? '（detached HEAD）' : ''),
+      dirty
+        ? '本地有 ' + dirty + ' 个文件未提交：会先 stash 暂存，更新后自动重新应用'
+        : '工作区干净，无需暂存',
+      '',
+      '流程：git fetch → checkout ' + result.tag + ' → pnpm install。',
+      '任一步失败都会自动回滚到当前提交，本地改动不会丢。',
+      '',
+      '更新完成后需要点「重启」才生效（launcher 会自动重建前端产物，首次启动较慢）。',
+      '',
+      '现在开始更新？'
+    ];
+    if (!window.confirm(lines.join('\n'))) {
+      flashHint('已取消 dsh 更新', 'warn');
+      return;
+    }
+
+    el.dshUpdateBtn.textContent = '更新中…';
+    const applied = await api.applyDshUpdate(result.latest);
+    if (!applied || applied.ok === false) {
+      flashHint((applied && applied.message) || 'dsh 更新失败', 'error');
+      return;
+    }
+    flashHint(applied.message || 'dsh 已更新', applied.stashKept ? 'warn' : 'success');
+  } catch (err) {
+    flashHint('dsh 更新失败：' + err.message, 'error');
+  } finally {
+    el.dshUpdateBtn.textContent = label;
+    if (snapshot) render(snapshot);
+  }
+});
+
 el.clearBtn.addEventListener('click', async () => {
   try {
     await api.clearLogs();
@@ -449,6 +513,8 @@ el.saveBtn.addEventListener('click', async () => {
     cwd: el.cwdInput.value.trim(),
     webUrl: el.webUrlInput.value.trim(),
     updateFeed: el.updateFeedInput.value.trim(),
+    dshRepo: el.dshRepoInput.value.trim(),
+    gitProxy: el.gitProxyInput.value.trim(),
     logFiles: el.logsInput.value
       .split(/[,，;；]/)
       .map((item) => item.trim())
