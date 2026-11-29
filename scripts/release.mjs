@@ -103,10 +103,12 @@ function sameVersion(a, b) {
   return norm(a) === norm(b) && norm(a) !== '';
 }
 
-async function ghApi(pathname, init) {
+async function ghApi(pathname, init, options) {
   const token = getToken();
   if (!token) fail('发布需要 GitHub 令牌：设置 GITHUB_TOKEN 或传 --token-file=<路径>');
-  const response = await fetch('https://api.github.com' + pathname, {
+  const opts = options || {};
+  const url = pathname.startsWith('https://') ? pathname : 'https://api.github.com' + pathname;
+  const response = await fetch(url, {
     ...init,
     headers: {
       authorization: 'Bearer ' + token,
@@ -116,6 +118,8 @@ async function ghApi(pathname, init) {
       ...((init && init.headers) || {})
     },
     signal: AbortSignal.timeout(180000)
+  }).catch((err) => {
+    throw new Error('请求 ' + url + ' 失败：' + err.message + (err.cause ? '（' + err.cause.message + '）' : ''));
   });
   const text = await response.text();
   let data = null;
@@ -125,8 +129,9 @@ async function ghApi(pathname, init) {
     data = { raw: text.slice(0, 500) };
   }
   if (!response.ok) {
+    if (opts.allow404 && response.status === 404) return null;
     const detail = data && (data.message || data.raw) ? data.message || data.raw : text.slice(0, 200);
-    fail('GitHub API ' + pathname + ' 返回 HTTP ' + response.status + '：' + detail);
+    throw new Error('GitHub API ' + pathname + ' 返回 HTTP ' + response.status + '：' + detail);
   }
   return data;
 }
@@ -150,13 +155,8 @@ async function publish(release, files) {
   const tag = 'v' + release.version;
   step('发布 GitHub Release ' + tag);
 
-  let info = null;
-  try {
-    info = await ghApi('/repos/' + REPO + '/releases/tags/' + tag);
-    console.log('Release 已存在，复用：' + info.html_url);
-  } catch (err) {
-    info = null;
-  }
+  let info = await ghApi('/repos/' + REPO + '/releases/tags/' + tag, undefined, { allow404: true });
+  if (info) console.log('Release 已存在，复用：' + info.html_url);
 
   if (!info) {
     info = await ghApi('/repos/' + REPO + '/releases', {
@@ -196,6 +196,7 @@ async function publish(release, files) {
         body: buffer
       }
     );
+    if (!asset || !asset.id) throw new Error('上传 ' + name + ' 未返回资产信息');
     console.log('  资产 id=' + asset.id + ' state=' + asset.state + ' size=' + asset.size);
     if (name.toLowerCase().endsWith('.exe')) {
       const digest = String(asset.digest || '').replace(/^sha256:/i, '').toLowerCase();
