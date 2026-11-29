@@ -191,6 +191,7 @@ renderer/             界面结构、样式与交互逻辑
 test/                 单元测试（node --test）
 scripts/release.mjs   一条命令：校验 → 构建 → 校验 exe 版本 → 生成 update.json →（可选）发 Release
 scripts/smoke.mjs     端到端冒烟：真实启动应用并检查桥接口/日志/配置
+scripts/verify-dsh-update.mjs  受控验证 dsh 更新：临时上游仓库跑「成功」与「失败回滚」两条路径
 electron-builder.yml  打包与安装器配置（asar、NSIS、图标、产物命名）
 build/                构建资源：app.ico、installer.nsh（升级时清理旧版残留）
 .github/workflows/    打 tag 时在 windows-latest 上构建并存档产物
@@ -219,6 +220,7 @@ node scripts/smoke.mjs                                          # 端到端：�
 SMOKE_EXE="release/win-unpacked/DSH 桌面控制台.exe" node scripts/smoke.mjs   # 对打包产物做同样检查
 
 npm run build            # 安装包 + update.json → release/dsh-desktop-console-<version>-setup.exe
+node scripts/verify-dsh-update.mjs   # 受控验证 dsh 更新链路（成功 + 失败回滚，14 项断言）
 npm run build:publish    # 构建后上传 GitHub Release（需要 GITHUB_TOKEN）
 node scripts/release.mjs --skip-tests --skip-build   # 只按现有产物重算 update.json
 ```
