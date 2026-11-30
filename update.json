@@ -1,8 +1,8 @@
 {
-  "version": "1.4.0",
-  "notes": "这一版补上审查清单里最后一块空白：dsh 本体更新。此前「检测更新」只认控制台自己的安装包， dsh 装的是 0.2.3-alpha.2 还是 alpha.3 全凭手动处理，而且它还是 detached HEAD + 带本地定制的状态， 直接 git pull 会冲突或丢改动。",
-  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.4.0/dsh-desktop-console-1.4.0-setup.exe",
-  "sha256": "a963e4619e41838c30033ee95b537b677cfd4496e99dde90275035b45bb7a90f",
-  "size": 110444585,
-  "publishedAt": "2026-11-29T13:13:42.301Z"
+  "version": "1.5.0",
+  "notes": "这一版处理界面层面的债：功能越加越多，控件就一路横着铺开——状态和按钮挤在同一行、8 个按钮权重一样、 配置表单永远钉在窗口里、日志工具被拆到上下两条栏。信息没有层级，用户每次都要重新找。",
+  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.0/dsh-desktop-console-1.5.0-setup.exe",
+  "sha256": "41637030009735884459cc81446377436ac63002086adfd52559057f0ad672b3",
+  "size": 110444733,
+  "publishedAt": "2026-11-30T15:14:34.680Z"
 }
