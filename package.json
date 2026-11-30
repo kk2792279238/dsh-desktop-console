@@ -1,7 +1,7 @@
 {
   "name": "dsh-desktop-console",
   "productName": "DSH 桌面控制台",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "private": true,
   "description": "DSH 本地服务的桌面控制器：启动 / 停止 / 重启 / 打开 Web 页面，并实时监控日志",
   "author": {
@@ -12,7 +12,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
-    "check": "node --check main.js && node --check preload.js && node --check lib/util.js && node --check lib/config.js && node --check lib/logbuf.js && node --check lib/tailer.js && node --check lib/text-decoder.js && node --check lib/probe.js && node --check lib/updater.js && node --check lib/installer.js && node --check lib/dsh-update.js && node --check lib/window-state.js && node --check renderer/renderer.js",
+    "check": "node --check main.js && node --check preload.js && node --check lib/util.js && node --check lib/config.js && node --check lib/logbuf.js && node --check lib/tailer.js && node --check lib/text-decoder.js && node --check lib/probe.js && node --check lib/updater.js && node --check lib/installer.js && node --check lib/dsh-update.js && node --check lib/autostart.js && node --check lib/window-state.js && node --check renderer/renderer.js",
     "test": "node --test",
     "verify": "npm run check && npm run test",
     "smoke": "node scripts/smoke.mjs",

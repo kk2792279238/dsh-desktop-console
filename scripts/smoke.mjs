@@ -154,8 +154,31 @@ async function main() {
         startDisabled: document.getElementById('startBtn').disabled,
         dshBridge: typeof window.consoleApi.checkDshUpdate === 'function' &&
           typeof window.consoleApi.applyDshUpdate === 'function',
-        dshButton: Boolean(document.getElementById('dshUpdateBtn'))
+        dshButton: Boolean(document.getElementById('dshUpdateBtn')),
+        autoStartBridge: typeof window.consoleApi.getAutoStart === 'function' &&
+          typeof window.consoleApi.setAutoStart === 'function',
+        autoStartSwitch: (() => {
+          const btn = document.getElementById('autoStartBtn');
+          return Boolean(btn) && btn.getAttribute('role') === 'switch' &&
+            typeof btn.getAttribute('aria-checked') === 'string';
+        })(),
+        autoStartState: document.getElementById('autoStartState') &&
+          document.getElementById('autoStartState').textContent,
+        configCollapsed: document.getElementById('configPanel').hidden,
+        summary: document.getElementById('configSummary').textContent
       };
+    })()`);
+
+    // 配置抽屉：默认收起，点「修改」展开，Esc 收起，且收起后状态复位。
+    const configPanel = await evaluate(`(async () => {
+      const panel = document.getElementById('configPanel');
+      const opener = document.getElementById('editConfigBtn');
+      const before = panel.hidden;
+      opener.click();
+      const opened = !panel.hidden && opener.getAttribute('aria-expanded') === 'true';
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      const closed = panel.hidden && opener.getAttribute('aria-expanded') === 'false';
+      return { before, opened, closed };
     })()`);
 
     const configSave = await evaluate(`(async () => {
@@ -191,7 +214,17 @@ async function main() {
     }
     if (!configSave.ok) failures.push('saveConfig 调用失败');
     if (!bridge.dshBridge) failures.push('dsh 更新桥接口缺失（checkDshUpdate/applyDshUpdate）');
-    if (!bridge.dshButton) failures.push('界面上没有「更新 dsh」按钮');
+    if (!bridge.dshButton) failures.push('界面上没有「更新 dsh」入口');
+    if (!bridge.autoStartBridge) failures.push('开机自启桥接口缺失（getAutoStart/setAutoStart）');
+    if (!bridge.autoStartSwitch) failures.push('界面上没有开机自启开关（role=switch + aria-checked）');
+    if (!['开', '关', '不可用', '…'].includes(String(bridge.autoStartState || '').trim())) {
+      failures.push('开机自启状态文案异常：' + bridge.autoStartState);
+    }
+    if (!bridge.configCollapsed) failures.push('配置面板默认应收起');
+    if (!bridge.summary || !String(bridge.summary).length) failures.push('配置摘要为空');
+    if (!configPanel.before) failures.push('配置面板初始就处于展开状态');
+    if (!configPanel.opened) failures.push('点「修改」没有展开配置面板');
+    if (!configPanel.closed) failures.push('Esc 没有收起配置面板');
     if (!guards.filterFocused) failures.push('Ctrl+F 快捷键未生效');
     if (!new RegExp('^v' + EXPECTED_VERSION.replace(/\./g, '\\.')).test(bridge.footer)) {
       failures.push('页脚版本显示异常：' + bridge.footer);

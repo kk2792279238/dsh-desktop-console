@@ -17,6 +17,7 @@ const updater = require('./lib/updater');
 const installer = require('./lib/installer');
 const dshUpdate = require('./lib/dsh-update');
 const windowState = require('./lib/window-state');
+const autostart = require('./lib/autostart');
 
 const IS_WIN = process.platform === 'win32';
 const PROBE_INTERVAL_IDLE = 1000;
@@ -25,6 +26,8 @@ const VERIFY_TTL_MS = 10000;
 const TOKEN_SCAN_MAX = 1024 * 1024;
 const CHILD_LINE_MAX = 64 * 1024;
 const APP_INDEX_URL = pathToFileURL(path.join(__dirname, 'renderer', 'index.html')).href;
+// 只有登录项拉起的进程才带这个参数；手动双击不会自动抢跑 dsh。
+const LAUNCHED_BY_AUTOSTART = process.argv.includes(autostart.LAUNCH_ARG);
 
 const ACTION_LABELS = { start: '启动', stop: '停止', restart: '重启', 'dsh-update': 'dsh 更新' };
 
@@ -226,6 +229,19 @@ function sendState() {
   if (win && !win.isDestroyed()) win.webContents.send('ctl:state', snapshot());
 }
 
+// 登录项状态每 5 秒最多读一次注册表：snapshot() 调用很密，没必要每次都问系统。
+let autoStartCache = null;
+let autoStartCacheAt = 0;
+const AUTOSTART_TTL_MS = 5000;
+
+function autoStartStatus(force) {
+  const now = Date.now();
+  if (!force && autoStartCache && now - autoStartCacheAt < AUTOSTART_TTL_MS) return autoStartCache;
+  autoStartCache = autostart.read(app);
+  autoStartCacheAt = now;
+  return autoStartCache;
+}
+
 function snapshot() {
   return {
     running: state.running,
@@ -242,7 +258,9 @@ function snapshot() {
     version: app.getVersion(),
     updateFeed: state.config.updateFeed,
     dshRepo: dshRepoDir(),
-    dshUpdating: dshUpdateRunning
+    dshUpdating: dshUpdateRunning,
+    autoStart: autoStartStatus(),
+    autoStarted: LAUNCHED_BY_AUTOSTART
   };
 }
 
@@ -486,6 +504,28 @@ async function runCommand(kind) {
   });
 
   return { ok: true, message: ACTION_LABELS[kind] + '已触发' };
+}
+
+// 登录项拉起的进程：等首屏和第一次端口探测都跑完，再自动执行一次启动命令，
+// 这样「开机自启」对用户就等于「开机后 dsh 自动就绪」。
+function scheduleAutoStart() {
+  pushLog('system', '[控制台] 本次由登录项启动（' + autostart.LAUNCH_ARG + '）。');
+  setTimeout(() => {
+    if (!util.safeString(state.config.startCommand).trim()) {
+      pushLog('stderr', '[控制台] 开机自启：未配置启动命令，跳过自动启动。');
+      return;
+    }
+    if (state.foreign) {
+      pushLog('stderr', '[控制台] 开机自启：端口被其他进程占用，跳过自动启动。');
+      return;
+    }
+    if (state.running) {
+      pushLog('system', '[控制台] 开机自启：dsh 已在运行，无需再次启动。');
+      return;
+    }
+    pushLog('system', '[控制台] 开机自启：正在启动 dsh…');
+    runCommand('start').catch((err) => reportFatal('开机自启', err));
+  }, 2500);
 }
 
 function cancelCommand() {
@@ -1138,6 +1178,23 @@ handle('ctl:start', () => runCommand('start'));
 handle('ctl:stop', () => runCommand('stop'));
 handle('ctl:restart', () => runCommand('restart'));
 handle('ctl:cancel', () => cancelCommand());
+handle('ctl:autostart:get', () => autoStartStatus(true));
+handle('ctl:autostart:set', (event, enabled) => {
+  const result = autostart.apply(app, Boolean(enabled));
+  autoStartCache = null;
+  if (result.ok) {
+    pushLog(
+      'system',
+      '[控制台] 开机自启已' +
+        (result.enabled ? '开启' : '关闭') +
+        (result.enabled ? '（登录 Windows 时自动拉起控制台并启动 dsh）' : '（不会再随 Windows 登录启动）')
+    );
+  } else {
+    pushLog('stderr', '[控制台] 开机自启设置失败：' + result.message);
+  }
+  sendState();
+  return result;
+});
 handle('ctl:open-web', async () => {
   const base = util.safeHttpUrl(state.config.webUrl);
   if (!base) return { ok: false, message: 'Web 地址不是合法的 http/https URL。' };
@@ -1237,6 +1294,7 @@ function boot() {
         checkUpdate().catch((err) => reportFatal('自动检测更新', err));
       }, 8000);
     }
+    if (LAUNCHED_BY_AUTOSTART) scheduleAutoStart();
   } catch (err) {
     const file = reportFatal('启动失败', err);
     try {

@@ -26,10 +26,20 @@ const el = {
   cancelBtn: document.getElementById('cancelBtn'),
   openWebBtn: document.getElementById('openWebBtn'),
   copyWebBtn: document.getElementById('copyWebBtn'),
+  autoStartBtn: document.getElementById('autoStartBtn'),
+  autoStartState: document.getElementById('autoStartState'),
+  moreBtn: document.getElementById('moreBtn'),
+  moreMenu: document.getElementById('moreMenu'),
   checkUpdateBtn: document.getElementById('checkUpdateBtn'),
   dshUpdateBtn: document.getElementById('dshUpdateBtn'),
+  aboutBtn: document.getElementById('aboutBtn'),
   clearBtn: document.getElementById('clearBtn'),
   exportBtn: document.getElementById('exportBtn'),
+  editConfigBtn: document.getElementById('editConfigBtn'),
+  cancelConfigBtn: document.getElementById('cancelConfigBtn'),
+  configPanel: document.getElementById('configPanel'),
+  configbar: document.querySelector('.configbar'),
+  configSummary: document.getElementById('configSummary'),
   followToggle: document.getElementById('followToggle'),
   timeToggle: document.getElementById('timeToggle'),
   filterInput: document.getElementById('filterInput'),
@@ -41,10 +51,14 @@ const el = {
 // 2000 行足够看完一次启动全过程，同时把 DOM 节点数和重绘耗时压到原来的 1/2。
 const MAX_LINES = 2000;
 const BUSY_LABELS = { start: '启动中…', stop: '停止中…', restart: '重启中…' };
+const CONFIG_INPUTS = ['startInput', 'stopInput', 'restartInput', 'cwdInput', 'webUrlInput',
+  'updateFeedInput', 'dshRepoInput', 'gitProxyInput', 'logsInput'];
 const logEntries = [];
 
 let snapshot = null;
 let configFilled = false;
+let configDirty = false;
+let autoStartPending = false;
 let hintTimer = null;
 let lastSeq = 0;
 let filterTerm = '';
@@ -92,11 +106,62 @@ function fillConfig(config) {
   el.logsInput.value = (config.logFiles || []).join(', ');
 }
 
+// 配置摘要：只显示最常需要确认的两件事（启动命令、工作目录），其余等点「修改」。
+function renderSummary(config) {
+  const cfg = config || {};
+  const command = String(cfg.startCommand || '').trim();
+  const cwd = String(cfg.cwd || '').trim();
+  el.configSummary.replaceChildren();
+  if (!command) {
+    el.configSummary.textContent = '未配置启动命令 — 点「修改」填写后才能启动';
+    el.configSummary.title = '';
+    return;
+  }
+  const cmd = document.createElement('span');
+  cmd.textContent = command;
+  const sep = document.createElement('span');
+  sep.className = 'sep';
+  sep.textContent = '·';
+  const dir = document.createElement('span');
+  dir.className = 'path';
+  dir.textContent = cwd || '默认工作目录';
+  el.configSummary.append(cmd, sep, dir);
+  el.configSummary.title = command + '\n' + (cwd || '默认工作目录');
+}
+
 function setStatus(text, kind, title) {
   el.statusText.textContent = text;
   el.statusText.className = 'status-text ' + kind;
   el.statusText.title = title || '';
   el.statusDot.className = 'dot ' + kind;
+}
+
+// 自启三态：开（绿）/ 关（灰）/ 不可用或失败（灰或红，带原因）。
+function renderAutoStart(info) {
+  const status = info || {};
+  const supported = Boolean(status.supported);
+  const enabled = Boolean(status.enabled);
+  const broken = Boolean(status.broken);
+  const failed = Boolean(status.error) || broken;
+
+  el.autoStartBtn.disabled = !supported || autoStartPending;
+  el.autoStartBtn.setAttribute('aria-checked', enabled ? 'true' : 'false');
+  el.autoStartBtn.classList.toggle('error', failed);
+  el.autoStartBtn.classList.toggle('pending', autoStartPending);
+
+  if (!supported) {
+    el.autoStartState.textContent = '不可用';
+    el.autoStartBtn.title = '仅安装版支持开机自启；开发模式写入登录项会指向 electron.exe。';
+    return;
+  }
+  el.autoStartState.textContent = autoStartPending ? '…' : enabled ? '开' : '关';
+  if (broken) {
+    el.autoStartBtn.title = '登录项指向的程序已不存在（多半是换了安装目录），建议关闭后重新开启。';
+  } else if (enabled) {
+    el.autoStartBtn.title = '已开启：登录 Windows 时自动启动控制台，并自动拉起 dsh。';
+  } else {
+    el.autoStartBtn.title = '已关闭：不会随 Windows 登录启动。点击开启。';
+  }
 }
 
 function render(next) {
@@ -126,6 +191,7 @@ function render(next) {
       ? String(next.pid)
       : '—';
   el.webText.textContent = next.webUrl || '—';
+  el.webText.title = next.webUrl || '';
 
   el.webBadge.className = 'badge' + (foreign ? ' wait' : running ? ' ok' : '');
   el.webBadge.textContent = foreign ? '被占用' : running ? '端口监听' : '';
@@ -141,7 +207,7 @@ function render(next) {
 
   el.startBtn.disabled = busy || running || Boolean(foreign) || !hasStart;
   el.startBtn.title = !hasStart
-    ? '请先配置启动命令'
+    ? '请先点「修改」配置启动命令'
     : foreign
       ? '当前端口被其他进程占用，未执行启动'
       : '';
@@ -168,8 +234,8 @@ function render(next) {
   const hasUpdateFeed = Boolean(config.updateFeed && String(config.updateFeed).trim());
   el.checkUpdateBtn.disabled = busy || !hasUpdateFeed;
   el.checkUpdateBtn.title = !hasUpdateFeed
-    ? '请先在高级设置里填写更新源（github:owner/repo 或 update.json 的地址）'
-    : '检查更新，发现新版本时可下载安装（含 SHA-256 校验）';
+    ? '请先在配置里填写更新源（github:owner/repo 或 update.json 的地址）'
+    : '检查控制台更新，发现新版本时可下载安装（含 SHA-256 校验）';
 
   // dsh 更新会操作 git 工作区，与启停命令互斥；执行中由主进程的 busy 兜底。
   el.dshUpdateBtn.disabled = busy;
@@ -177,22 +243,27 @@ function render(next) {
     ? '有命令正在执行，稍后再试'
     : '检测并升级 dsh 本体（git 仓库）。会自动暂存你的本地改动，失败回滚';
 
+  renderAutoStart(next.autoStart);
+
   if (next.configError) {
     el.footerLeft.textContent = 'v' + (next.version || '?') + ' · 配置异常：' + next.configError;
-    el.footerLeft.className = 'footer-left error';
+    el.footerLeft.classList.add('error');
     el.footerLeft.title = next.configError;
   } else {
     el.footerLeft.textContent = 'v' + (next.version || '?') + ' · 配置: ' + (next.configPath || '—');
-    el.footerLeft.className = 'footer-left';
+    el.footerLeft.classList.remove('error');
     el.footerLeft.title = next.configPath || '';
   }
 
   fillConfig(config);
+  renderSummary(config);
   renderUptime();
 
   const stateIcon = busy ? '… ' : foreign ? '⚠ ' : running ? '● ' : '○ ';
   document.title = stateIcon + 'DSH 桌面控制台';
 }
+
+/* ---------- 日志渲染 ---------- */
 
 // 行分级：真正的报错才红，警告黄，已知无害的 PowerShell 噪音压暗并标注。
 const DETAIL_LINE = /^(\s*\+|\s*所在位置|\s*At line:|\s*在 .*字符:|\s+at\s+\S)/;
@@ -302,11 +373,13 @@ function appendLogs(batch) {
 function flashHint(text, kind = 'success') {
   el.hint.textContent = text;
   el.hint.className = 'hint ' + kind;
+  el.hint.title = text;
   if (hintTimer) clearTimeout(hintTimer);
   hintTimer = setTimeout(() => {
     el.hint.textContent = '';
     el.hint.className = 'hint';
-  }, kind === 'error' ? 4200 : 2800);
+    el.hint.title = '';
+  }, kind === 'error' ? 4800 : 3200);
 }
 
 async function callAction(fn) {
@@ -321,6 +394,49 @@ async function callAction(fn) {
     return null;
   }
 }
+
+/* ---------- 配置抽屉 ---------- */
+
+function setPanel(open) {
+  const shouldOpen = Boolean(open);
+  el.configPanel.hidden = !shouldOpen;
+  el.editConfigBtn.setAttribute('aria-expanded', String(shouldOpen));
+  el.editConfigBtn.textContent = shouldOpen ? '收起' : '修改';
+  if (shouldOpen) {
+    if (snapshot) fillConfig(snapshot.config || {});
+    el.startInput.focus();
+    return;
+  }
+  // 收起时放弃未保存的改动，避免界面上留着看起来已生效的值。
+  if (configDirty) {
+    configDirty = false;
+    el.configbar.classList.remove('dirty');
+    configFilled = false;
+    if (snapshot) fillConfig(snapshot.config || {});
+    flashHint('已放弃未保存的改动', 'warn');
+  }
+}
+
+function markDirty() {
+  if (configDirty) return;
+  configDirty = true;
+  el.configbar.classList.add('dirty');
+}
+
+/* ---------- 菜单 ---------- */
+
+function closeMenu() {
+  el.moreMenu.hidden = true;
+  el.moreBtn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleMenu() {
+  const open = el.moreMenu.hidden;
+  el.moreMenu.hidden = !open;
+  el.moreBtn.setAttribute('aria-expanded', String(open));
+}
+
+/* ---------- 事件绑定 ---------- */
 
 el.startBtn.addEventListener('click', () => callAction(() => api.start()));
 el.stopBtn.addEventListener('click', () => callAction(() => api.stop()));
@@ -361,7 +477,49 @@ el.copyWebBtn.addEventListener('click', async () => {
   }
 });
 
+el.autoStartBtn.addEventListener('click', async () => {
+  if (autoStartPending) return;
+  const current = snapshot && snapshot.autoStart ? snapshot.autoStart : {};
+  if (!current.supported) return;
+  const want = !current.enabled;
+  autoStartPending = true;
+  renderAutoStart(current);
+  try {
+    const result = await api.setAutoStart(want);
+    if (!result || result.ok === false) {
+      flashHint((result && result.message) || '设置开机自启失败', 'error');
+    } else {
+      flashHint(
+        result.enabled
+          ? '开机自启已开启：下次登录 Windows 会自动启动控制台并拉起 dsh'
+          : '开机自启已关闭：不再随 Windows 登录启动'
+      );
+    }
+  } catch (err) {
+    flashHint('设置开机自启失败：' + err.message, 'error');
+  } finally {
+    autoStartPending = false;
+    try {
+      render(await api.getState());
+    } catch (err) {
+      if (snapshot) render(snapshot);
+    }
+  }
+});
+
+el.moreBtn.addEventListener('click', (event) => {
+  event.stopPropagation();
+  toggleMenu();
+});
+
+document.addEventListener('click', (event) => {
+  if (el.moreMenu.hidden) return;
+  if (el.moreMenu.contains(event.target)) return;
+  closeMenu();
+});
+
 el.checkUpdateBtn.addEventListener('click', async () => {
+  closeMenu();
   const label = el.checkUpdateBtn.textContent;
   el.checkUpdateBtn.disabled = true;
   el.checkUpdateBtn.textContent = '检测中…';
@@ -418,6 +576,7 @@ el.checkUpdateBtn.addEventListener('click', async () => {
 });
 
 el.dshUpdateBtn.addEventListener('click', async () => {
+  closeMenu();
   const label = el.dshUpdateBtn.textContent;
   el.dshUpdateBtn.disabled = true;
   el.dshUpdateBtn.textContent = '检测中…';
@@ -470,6 +629,13 @@ el.dshUpdateBtn.addEventListener('click', async () => {
   }
 });
 
+el.aboutBtn.addEventListener('click', () => {
+  closeMenu();
+  if (!snapshot) return;
+  flashHint('v' + snapshot.version + ' · 配置：' + snapshot.configPath, 'success');
+  el.hint.title = snapshot.configPath || '';
+});
+
 el.clearBtn.addEventListener('click', async () => {
   try {
     await api.clearLogs();
@@ -496,10 +662,19 @@ el.exportBtn.addEventListener('click', async () => {
   }
 });
 
+el.editConfigBtn.addEventListener('click', () => {
+  setPanel(el.configPanel.hidden);
+});
+
+el.cancelConfigBtn.addEventListener('click', () => setPanel(false));
+
 el.pickCwdBtn.addEventListener('click', async () => {
   try {
     const dir = await api.pickCwd();
-    if (dir) el.cwdInput.value = dir;
+    if (dir) {
+      el.cwdInput.value = dir;
+      markDirty();
+    }
   } catch (err) {
     flashHint('选择目录失败：' + err.message, 'error');
   }
@@ -526,13 +701,21 @@ el.saveBtn.addEventListener('click', async () => {
       flashHint((saved && saved.message) || '保存失败', 'error');
       return;
     }
+    configDirty = false;
     configFilled = false;
+    el.configbar.classList.remove('dirty');
     fillConfig(saved.config || {});
+    renderSummary(saved.config || {});
+    setPanel(false);
     flashHint('已保存到 ' + (saved.configPath || '配置文件'));
   } catch (err) {
     flashHint('保存失败：' + err.message, 'error');
   }
 });
+
+for (const key of CONFIG_INPUTS) {
+  el[key].addEventListener('input', markDirty);
+}
 
 let filterTimer = null;
 el.filterInput.addEventListener('input', () => {
@@ -550,14 +733,28 @@ el.timeToggle.addEventListener('change', () => {
 
 // 常用操作给键盘留口子：不用鼠标也能筛日志、清空、导出。
 document.addEventListener('keydown', (event) => {
-  if (!event.ctrlKey || event.altKey || event.metaKey) {
-    if (event.key === 'Escape' && document.activeElement === el.filterInput) {
+  if (event.key === 'Escape') {
+    if (!el.moreMenu.hidden) {
+      closeMenu();
+      return;
+    }
+    if (!el.configPanel.hidden) {
+      setPanel(false);
+      return;
+    }
+    if (document.activeElement === el.filterInput) {
       el.filterInput.value = '';
       filterTerm = '';
       applyFilter();
     }
     return;
   }
+  if (event.ctrlKey && event.key === 'Enter' && !el.configPanel.hidden) {
+    event.preventDefault();
+    el.saveBtn.click();
+    return;
+  }
+  if (!event.ctrlKey || event.altKey || event.metaKey) return;
   const key = event.key.toLowerCase();
   if (key === 'f') {
     event.preventDefault();

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
+  <!-- 第 1 段：状态。品牌 + 运行状态 + 关键指标 + Web 入口，一行读完。 -->
   <header class="statusbar">
     <div class="brand">
       <span class="led"></span>
@@ -17,91 +18,113 @@
     <div class="status-group">
       <span id="statusDot" class="dot off"></span>
       <span id="statusText" class="status-text off">未运行</span>
-      <span class="divider">|</span>
-      <span class="kv">PID <b id="pidText">—</b></span>
-      <span class="divider">|</span>
-      <span class="kv">观测时长 <b id="uptimeText" title="从控制台首次探测到该服务开始计时">—</b></span>
-      <span class="divider">|</span>
-      <span class="kv">Web <b id="webText">—</b></span>
-      <span id="webBadge" class="badge"></span>
+      <span class="meta"><span class="meta-k">PID</span> <b id="pidText">—</b></span>
+      <span class="meta"><span class="meta-k">已运行</span> <b id="uptimeText" title="从控制台首次探测到该服务开始计时">—</b></span>
+      <span class="meta web"><span class="meta-k">Web</span> <b id="webText">—</b><span id="webBadge" class="badge"></span></span>
     </div>
   </header>
 
-  <section class="config">
-    <div class="field">
-      <label for="startInput">启动命令</label>
-      <input id="startInput" type="text" spellcheck="false" autocomplete="off"
-             placeholder="例如: powershell -File launcher.ps1 -Headless    或    node server.js" />
+  <!-- 第 2 段：操作。主操作成组、次操作居中、开关靠右、低频操作进菜单。 -->
+  <section class="toolbar">
+    <div class="group" role="group" aria-label="服务控制">
+      <button id="startBtn" class="btn primary">启动</button>
+      <button id="stopBtn" class="btn stop">停止</button>
+      <button id="restartBtn" class="btn">重启</button>
+      <button id="cancelBtn" class="btn small" hidden>取消命令</button>
     </div>
-    <div class="field">
-      <label for="cwdInput">工作目录</label>
-      <input id="cwdInput" type="text" spellcheck="false" autocomplete="off"
-             placeholder="留空表示使用控制器所在目录" />
-      <button id="pickCwdBtn" class="btn ghost small">选择…</button>
-      <button id="saveBtn" class="btn ghost small">保存配置</button>
-      <span id="hint" class="hint"></span>
+    <span class="vsep" aria-hidden="true"></span>
+    <div class="group" role="group" aria-label="Web 页面">
+      <button id="openWebBtn" class="btn">打开 Web</button>
+      <button id="copyWebBtn" class="btn ghost small">复制地址</button>
     </div>
-    <details class="advanced">
-      <summary>高级：停止 / 重启命令、Web 地址与日志文件</summary>
-      <div class="field">
-        <label for="stopInput">停止命令</label>
+    <span class="spacer"></span>
+    <button id="autoStartBtn" class="switch" type="button" role="switch"
+            aria-checked="false" aria-label="开机自启">
+      <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
+      <span class="switch-text">开机自启</span>
+      <span id="autoStartState" class="switch-state">关</span>
+    </button>
+    <div class="menu-wrap">
+      <button id="moreBtn" class="btn ghost small menu-btn" type="button"
+              aria-haspopup="menu" aria-expanded="false" aria-label="更多操作">···</button>
+      <div id="moreMenu" class="menu" role="menu" hidden>
+        <button id="checkUpdateBtn" class="menu-item" role="menuitem" type="button">检测控制台更新</button>
+        <button id="dshUpdateBtn" class="menu-item" role="menuitem" type="button">更新 dsh 本体</button>
+        <div class="menu-sep" role="separator"></div>
+        <button id="aboutBtn" class="menu-item" role="menuitem" type="button">关于与配置路径</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 配置默认只占一行摘要，需要改再展开，避免表单一辈子钉在界面上。 -->
+  <section class="configbar">
+    <span class="config-k">启动命令</span>
+    <span id="configSummary" class="config-summary">—</span>
+    <span id="hint" class="hint" role="status"></span>
+    <button id="editConfigBtn" class="btn ghost small" aria-expanded="false" aria-controls="configPanel">修改</button>
+  </section>
+
+  <section id="configPanel" class="config-panel" hidden aria-label="配置">
+    <div class="panel-grid">
+      <div class="panel-col">
+        <h3 class="panel-title">启动与停止</h3>
+        <label class="pfield" for="startInput">启动命令</label>
+        <input id="startInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="powershell -File launcher.ps1 -Headless" />
+        <label class="pfield" for="stopInput">停止命令</label>
         <input id="stopInput" type="text" spellcheck="false" autocomplete="off"
-               placeholder="例如: powershell -File launcher.ps1 -Headless -Stop（留空则禁用停止按钮）" />
-      </div>
-      <div class="field">
-        <label for="restartInput">重启命令</label>
+               placeholder="留空则禁用停止按钮" />
+        <label class="pfield" for="restartInput">重启命令</label>
         <input id="restartInput" type="text" spellcheck="false" autocomplete="off"
-               placeholder="例如: powershell -File launcher.ps1 -Headless -Restart（留空则禁用重启按钮）" />
+               placeholder="留空则禁用重启按钮" />
       </div>
-      <div class="field">
-        <label for="webUrlInput">Web 地址</label>
+      <div class="panel-col">
+        <h3 class="panel-title">路径</h3>
+        <label class="pfield" for="cwdInput">工作目录</label>
+        <div class="inline">
+          <input id="cwdInput" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="留空表示控制台所在目录" />
+          <button id="pickCwdBtn" class="btn ghost small" type="button">选择…</button>
+        </div>
+        <label class="pfield" for="logsInput">日志文件</label>
+        <input id="logsInput" type="text" spellcheck="false" autocomplete="off"
+               placeholder="相对工作目录，多个用逗号分隔" />
+      </div>
+      <div class="panel-col">
+        <h3 class="panel-title">Web 与更新</h3>
+        <label class="pfield" for="webUrlInput">Web 地址</label>
         <input id="webUrlInput" type="text" spellcheck="false" autocomplete="off"
                placeholder="http://127.0.0.1:3080" />
-      </div>
-      <div class="field">
-        <label for="updateFeedInput">更新源</label>
+        <label class="pfield" for="updateFeedInput">更新源</label>
         <input id="updateFeedInput" type="text" spellcheck="false" autocomplete="off"
-               placeholder="update.json 或 https://example.com/update.json" />
+               placeholder="github:owner/repo 或 update.json 地址" />
       </div>
-      <div class="field">
-        <label for="dshRepoInput">dsh 仓库目录</label>
+      <div class="panel-col">
+        <h3 class="panel-title">dsh 更新</h3>
+        <label class="pfield" for="dshRepoInput">dsh 仓库目录</label>
         <input id="dshRepoInput" type="text" spellcheck="false" autocomplete="off"
-               placeholder="留空表示沿用工作目录，例如 C:\Users\Administrator\deepseek-harness" />
-      </div>
-      <div class="field">
-        <label for="gitProxyInput">git 代理</label>
+               placeholder="留空表示沿用工作目录" />
+        <label class="pfield" for="gitProxyInput">git 代理</label>
         <input id="gitProxyInput" type="text" spellcheck="false" autocomplete="off"
-               placeholder="留空则读 HTTPS_PROXY，并自动探测本机常见代理端口，例如 http://127.0.0.1:7897" />
+               placeholder="留空则读 HTTPS_PROXY 并自动探测" />
       </div>
-      <div class="field">
-        <label for="logsInput">日志文件</label>
-        <input id="logsInput" type="text" spellcheck="false" autocomplete="off"
-               placeholder="相对工作目录，多个用逗号分隔，例如: dsh-web.out.log, dsh-web.err.log" />
-      </div>
-    </details>
+    </div>
+    <div class="panel-actions">
+      <span class="panel-note">保存后立即生效；改动 Web 地址会重新探测端口。</span>
+      <button id="cancelConfigBtn" class="btn ghost small" type="button">收起</button>
+      <button id="saveBtn" class="btn primary small" type="button">保存配置</button>
+    </div>
   </section>
 
-  <section class="actions">
-    <button id="startBtn" class="btn primary">启动</button>
-    <button id="stopBtn" class="btn danger">停止</button>
-    <button id="restartBtn" class="btn warn">重启</button>
-    <button id="cancelBtn" class="btn ghost small" hidden>取消命令</button>
-    <button id="openWebBtn" class="btn info">打开 Web 页面</button>
-    <button id="copyWebBtn" class="btn ghost small">复制访问地址</button>
-    <button id="checkUpdateBtn" class="btn ghost small">检测更新</button>
-    <button id="dshUpdateBtn" class="btn ghost small"
-            title="检测并升级 dsh 本体（git 仓库）。会自动暂存你的本地改动，失败回滚">更新 dsh</button>
-    <span class="spacer"></span>
-    <label class="toggle"><input id="followToggle" type="checkbox" checked /><span>自动滚动</span></label>
-    <button id="clearBtn" class="btn ghost">清空日志</button>
-  </section>
-
+  <!-- 第 3 段：日志。筛选、时间戳、计数、导出、清空合并成一条，紧贴日志。 -->
   <section class="logbar">
     <input id="filterInput" class="filter" type="text" spellcheck="false" autocomplete="off"
            placeholder="筛选日志（不区分大小写的子串匹配）" />
     <label class="toggle"><input id="timeToggle" type="checkbox" /><span>时间戳</span></label>
+    <label class="toggle"><input id="followToggle" type="checkbox" checked /><span>自动滚动</span></label>
     <span id="logCount" class="log-count">0 行</span>
-    <button id="exportBtn" class="btn ghost small">导出日志</button>
+    <button id="exportBtn" class="btn ghost small" type="button">导出</button>
+    <button id="clearBtn" class="btn ghost small" type="button" title="清空日志（Ctrl+L）">清空</button>
   </section>
 
   <main class="logwrap">
