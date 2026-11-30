@@ -1,8 +1,8 @@
 {
-  "version": "1.5.1",
-  "notes": "这一版修「更新 dsh」在代理未开时直接失败的问题。原因是 git 命令把出口交给了全局配置： ~/.gitconfig 里写着 http.https://github.com.proxy = http://127.0.0.1:7897，代理没监听时必然连不上， 而控制台此前既没有「直连」这条路径，也没有失败后重试。",
-  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.1/dsh-desktop-console-1.5.1-setup.exe",
-  "sha256": "2c5624c1cbb4da9f00aca868bde31ff98269edd1a3de1d4fe130af4720321240",
-  "size": 110449237,
-  "publishedAt": "2026-11-30T17:27:10.651Z"
+  "version": "1.5.2",
+  "notes": "补一个 1.5.1 没覆盖的入口：环境变量 HTTPS_PROXY 指向的端口经常是别的工具（IDE、CI）留下的临时值， 程序退出后就不通了。1.5.1 在这类环境下会「代理失败 → 直连」（直连被墙时仍失败）， 现在会在两者之间再探一次本机常见端口，命中就走。",
+  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.2/dsh-desktop-console-1.5.2-setup.exe",
+  "sha256": "5112eec868db0c26f196db9a5ae0c47b72e0ab3625cc12bd9b4024204b0a30d1",
+  "size": 110448105,
+  "publishedAt": "2026-11-30T17:36:36.676Z"
 }
