@@ -57,6 +57,84 @@ test('resolveProxy 优先级：配置 > 环境变量 > 空', () => {
   assert.equal(dsh.resolveProxy({ gitProxy: '' }, {}), '');
 });
 
+test('git 代理支持 host:port 简写与 direct 关键字', () => {
+  assert.equal(dsh.normalizeProxy('127.0.0.1:7897'), 'http://127.0.0.1:7897');
+  assert.equal(dsh.normalizeProxy('http://127.0.0.1:7897'), 'http://127.0.0.1:7897');
+  assert.equal(dsh.normalizeProxy('direct'), '');
+  assert.equal(dsh.normalizeProxy('直连'), '');
+  assert.equal(dsh.resolveNetwork({ gitProxy: 'direct' }, {}).mode, 'direct');
+  assert.equal(dsh.resolveNetwork({ gitProxy: '127.0.0.1:7897' }, {}).proxy, 'http://127.0.0.1:7897');
+  assert.equal(dsh.resolveNetwork({}, {}).mode, 'auto');
+});
+
+test('直连参数会清掉 URL 级代理键（否则压不过全局配置）', async () => {
+  const exec = async (file, args) => {
+    if (args.includes('config')) {
+      return { code: 0, stdout: 'http.https://github.com.proxy http://127.0.0.1:7897\nhttp.proxy http://127.0.0.1:7897\n', stderr: '' };
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const args = await dsh.strategyArgs({ direct: true }, '/tmp', exec);
+  assert.deepEqual(args, ['-c', 'http.proxy=', '-c', 'http.https://github.com.proxy=']);
+});
+
+test('代理策略把 URL 级键改成同一个代理，避免被全局配置顶掉', async () => {
+  const exec = async (file, args) => {
+    if (args.includes('config')) {
+      return { code: 0, stdout: 'http.https://github.com.proxy http://127.0.0.1:7897\n', stderr: '' };
+    }
+    return { code: 0, stdout: '', stderr: '' };
+  };
+  const args = await dsh.strategyArgs({ proxy: 'http://127.0.0.1:10809' }, '/tmp', exec);
+  assert.deepEqual(args, [
+    '-c',
+    'http.proxy=http://127.0.0.1:10809',
+    '-c',
+    'http.https://github.com.proxy=http://127.0.0.1:10809'
+  ]);
+});
+
+test('代理不可用时自动改走直连，并记录尝试过程', async () => {
+  const { dir } = makeRepo();
+  try {
+    const exec = async (file, args, opts) => {
+      if (!args.includes('ls-remote')) return dshDefaultExec(file, args, opts);
+      if (args.some((arg) => arg.includes('127.0.0.1:9'))) {
+        return {
+          code: 128,
+          stdout: '',
+          stderr: "fatal: unable to access 'https://github.com/x.git/': Failed to connect to github.com:443 over proxy 127.0.0.1"
+        };
+      }
+      return { code: 0, stdout: '1111111111111111111111111111111111111111\trefs/tags/dsh-v0.2.3-alpha.3\n', stderr: '' };
+    };
+    const result = await dsh.checkForDshUpdate({
+      repoDir: dir,
+      exec,
+      network: { mode: 'proxy', proxy: 'http://127.0.0.1:9' },
+      proxyPorts: []
+    });
+    assert.equal(result.ok, true);
+    assert.equal(result.usedDirect, true);
+    assert.equal(result.strategy.direct, true);
+    assert.equal(result.attempts.length, 2);
+    assert.equal(result.attempts[0].ok, false);
+    assert.equal(result.attempts[1].ok, true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('classifyGitError 区分代理、DNS、超时', () => {
+  assert.equal(
+    dsh.classifyGitError('Failed to connect to github.com:443 over proxy 127.0.0.1').kind,
+    'proxy'
+  );
+  assert.equal(dsh.classifyGitError('Could not resolve host: github.com').kind, 'dns');
+  assert.equal(dsh.classifyGitError('Operation timed out after 20000 ms').kind, 'timeout');
+  assert.equal(dsh.classifyGitError('something odd').kind, 'other');
+});
+
 function makeRepo() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-update-test-'));
   const run = (args) =>

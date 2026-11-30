@@ -106,7 +106,8 @@
                placeholder="留空表示沿用工作目录" />
         <label class="pfield" for="gitProxyInput">git 代理</label>
         <input id="gitProxyInput" type="text" spellcheck="false" autocomplete="off"
-               placeholder="留空则读 HTTPS_PROXY 并自动探测" />
+               placeholder="留空自动探测；填 direct 强制直连"
+               title="支持 http://127.0.0.1:7897、127.0.0.1:7897 或 direct（不走代理）。留空时先试本机代理，失败自动直连。" />
       </div>
     </div>
     <div class="panel-actions">

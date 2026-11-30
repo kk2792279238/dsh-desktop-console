@@ -659,7 +659,7 @@ async function checkDshUpdate() {
   try {
     const result = await dshUpdate.checkForDshUpdate({
       repoDir,
-      proxy: dshUpdate.resolveProxy(state.config)
+      network: dshUpdate.resolveNetwork(state.config)
     });
     lastDshUpdate = result.ok ? result : null;
     pushLog('system', '[控制台] dsh 更新检查：' + result.message);
@@ -681,6 +681,15 @@ async function checkDshUpdate() {
         pushLog(
           'system',
           '[控制台] 已自动经代理 ' + result.autoProxy + ' 访问上游；把该地址填进「git 代理」可省掉每次探测。'
+        );
+      }
+      if (result.usedDirect && result.attempts && result.attempts.length > 1) {
+        pushLog('system', '[控制台] 代理不可用，本次已改走直连。');
+      }
+      if (result.attempts && result.attempts.length > 1) {
+        pushLog(
+          'system',
+          '[控制台] 网络出口：' + result.attempts.map((item) => item.label + (item.ok ? ' 可用' : ' 失败')).join(' → ')
         );
       }
     }
@@ -734,10 +743,69 @@ function runUpdateStep(file, args, cwd) {
   });
 }
 
-async function gitStep(args, cwd, label) {
-  const proxy = dshUpdate.resolveProxy(state.config);
-  pushLog('system', '[控制台] ' + label + '：git ' + args.join(' '));
-  return runUpdateStep('git', dshUpdate.withProxy(proxy).concat(args), cwd);
+async function gitStep(args, cwd, label, strategy) {
+  const via = strategy && !strategy.direct && strategy.proxy ? '（代理 ' + strategy.proxy + '）' : '（直连）';
+  pushLog('system', '[控制台] ' + label + '：git ' + args.join(' ') + via);
+  // 显式指定出口：空代理时也要清掉全局配置，否则会继续走用户配的失效代理。
+  const extra = await dshUpdate.strategyArgs(strategy, cwd).catch(() => dshUpdate.withProxy(strategy && strategy.proxy));
+  return runUpdateStep('git', extra.concat(args), cwd);
+}
+
+// 需要读输出的短命令（git show / node -v），不往日志区灌内容。
+function captureCommand(file, args, cwd) {
+  return new Promise((resolve) => {
+    let stdout = '';
+    let stderr = '';
+    let proc;
+    try {
+      proc = spawn(file, args, { cwd, windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] });
+    } catch (err) {
+      resolve({ code: -1, stdout: '', stderr: err.message });
+      return;
+    }
+    proc.stdout.on('data', (chunk) => {
+      stdout += chunk.toString('utf8');
+    });
+    proc.stderr.on('data', (chunk) => {
+      stderr += chunk.toString('utf8');
+    });
+    proc.on('error', (err) => resolve({ code: -1, stdout, stderr: err.message }));
+    proc.on('exit', (code) => resolve({ code: code === null ? -1 : code, stdout, stderr }));
+  });
+}
+
+// 目标版本可能要求更高的 Node。本机 pnpm 用的是 PATH 里的 node，和 launcher 用的
+// 便携版不一定是同一个，先比一下，免得装依赖或构建时才失败。
+async function preflightEngines(strategy, tag, cwd) {
+  try {
+    const extra = await dshUpdate.strategyArgs(strategy, cwd);
+    const shown = await captureCommand('git', extra.concat(['show', tag + ':package.json']), cwd);
+    if (shown.code !== 0) return;
+    const pkg = JSON.parse(String(shown.stdout).replace(/^\uFEFF/, ''));
+    const wanted = pkg && pkg.engines && pkg.engines.node;
+    if (!wanted) return;
+
+    const probed = await captureCommand('node', ['-v'], cwd);
+    const current = String(probed.stdout || '').trim().replace(/^v/, '');
+    if (probed.code !== 0 || !current) {
+      pushLog('system', '[控制台] 目标版本要求 Node ' + wanted + '，读不到当前 Node 版本，跳过检查。');
+      return;
+    }
+    const floors = String(wanted).match(/\d+\.\d+\.\d+/g) || [];
+    if (!floors.length) return;
+    const lowest = floors.reduce((a, b) => (util.compareVersions(a, b) <= 0 ? a : b));
+    if (util.compareVersions(current, lowest) < 0) {
+      pushLog(
+        'stderr',
+        '[控制台] 警告：目标版本要求 Node ' + wanted + '，当前 pnpm 用的是 v' + current +
+          '；依赖安装或构建可能失败，可先把 PATH 里的 node 换成本机便携版。'
+      );
+    } else {
+      pushLog('system', '[控制台] Node 版本检查通过（v' + current + ' 满足 ' + wanted + '）。');
+    }
+  } catch (err) {
+    /* 预检本身出错不影响更新，真正的失败留给后面步骤报 */
+  }
 }
 
 async function pnpmInstallStep(cwd) {
@@ -751,10 +819,10 @@ async function pnpmInstallStep(cwd) {
 
 // apply 成功说明改动已经回到工作区，此时删掉 stash 条目等价于 stash pop；
 // 冲突就保留，绝不把唯一一份本地改动丢掉。
-async function restoreStash(cwd) {
-  const applied = await gitStep(['stash', 'apply', 'stash@{0}'], cwd, '恢复本地改动');
+async function restoreStash(cwd, strategy) {
+  const applied = await gitStep(['stash', 'apply', 'stash@{0}'], cwd, '恢复本地改动', strategy);
   if (applied.code !== 0) return { ok: false };
-  const dropped = await gitStep(['stash', 'drop', 'stash@{0}'], cwd, '清理已恢复的暂存条目');
+  const dropped = await gitStep(['stash', 'drop', 'stash@{0}'], cwd, '清理已恢复的暂存条目', strategy);
   if (dropped.code !== 0) {
     pushLog('stderr', '[控制台] stash 条目未能自动清理，可手动执行：git stash drop stash@{0}');
   }
@@ -782,6 +850,13 @@ async function applyDshUpdate(targetVersion) {
   const plan = dshUpdate.buildUpdatePlan(local, target);
   if (!plan.ok) return plan;
 
+  // 复用检测阶段实际走通的出口，不再重新推导：检测用直连、执行却走代理，
+  // 是上一版「检查能过、更新失败」的根因之一。
+  const strategy = lastDshUpdate.strategy || {
+    proxy: dshUpdate.resolveProxy(state.config),
+    direct: false
+  };
+
   const cwd = local.repoDir;
   dshUpdateRunning = true;
   busyKind = 'dsh-update';
@@ -798,13 +873,13 @@ async function applyDshUpdate(targetVersion) {
     pushLog('stderr', '[控制台] 更新中止：' + reason);
     if (checkedOut) {
       pushLog('system', '[控制台] 回滚到 ' + String(plan.fromSha).slice(0, 7) + ' …');
-      const back = await gitStep(['checkout', '--detach', plan.fromSha], cwd, '回滚版本');
+      const back = await gitStep(['checkout', '--detach', plan.fromSha], cwd, '回滚版本', strategy);
       if (back.code !== 0) {
         pushLog('stderr', '[控制台] 自动回滚失败，请手动执行：git -C "' + cwd + '" checkout ' + plan.fromSha);
       }
     }
     if (stashed) {
-      const restored = await restoreStash(cwd);
+      const restored = await restoreStash(cwd, strategy);
       if (restored.ok) {
         stashed = false;
         pushLog('system', '[控制台] 本地改动已恢复。');
@@ -822,15 +897,19 @@ async function applyDshUpdate(targetVersion) {
   try {
     if (plan.needsStash) {
       pushLog('system', '[控制台] 本地有 ' + local.dirtyTracked + ' 个文件的未提交改动，先 stash 暂存（不会丢）。');
-      const r = await gitStep(['stash', 'push', '-m', plan.stashMessage], cwd, '暂存本地改动');
+      const r = await gitStep(['stash', 'push', '-m', plan.stashMessage], cwd, '暂存本地改动', strategy);
       if (r.code !== 0) return rollback('暂存本地改动失败');
       stashed = true;
     }
 
-    const fetched = await gitStep(['fetch', 'origin', '--tags', '--prune'], cwd, '拉取上游标签');
+    // --force：上游把同名 tag 挪到新提交时，普通 --tags 不会更新本地引用，
+    // 会 checkout 到旧提交却显示“更新成功”。
+    const fetched = await gitStep(['fetch', 'origin', '--tags', '--force', '--prune'], cwd, '拉取上游标签', strategy);
     if (fetched.code !== 0) return rollback('拉取上游标签失败（网络或代理问题）');
 
-    const switched = await gitStep(['checkout', '--detach', plan.toTag], cwd, '切换到 ' + plan.toTag);
+    await preflightEngines(strategy, plan.toTag, cwd);
+
+    const switched = await gitStep(['checkout', '--detach', plan.toTag], cwd, '切换到 ' + plan.toTag, strategy);
     if (switched.code !== 0) return rollback('切换到 ' + plan.toTag + ' 失败');
     checkedOut = true;
 
@@ -838,7 +917,7 @@ async function applyDshUpdate(targetVersion) {
     if (installed.code !== 0) return rollback('依赖安装失败（退出码 ' + installed.code + '）');
 
     if (stashed) {
-      const restore = await restoreStash(cwd);
+      const restore = await restoreStash(cwd, strategy);
       if (restore.ok) {
         stashed = false;
         pushLog('system', '[控制台] 本地改动已重新应用。');
@@ -851,6 +930,13 @@ async function applyDshUpdate(targetVersion) {
 
     const after = await dshUpdate.readLocalState({ repoDir: cwd });
     const version = (after.ok && after.version) || plan.toVersion;
+    if (after.ok && after.version && after.version !== plan.toVersion) {
+      pushLog(
+        'stderr',
+        '[控制台] 注意：已切到 ' + plan.toTag + '，但读到的版本是 v' + after.version +
+          '，与目标 v' + plan.toVersion + ' 不一致，可能被本地改动覆盖。'
+      );
+    }
     pushLog('system', '[控制台] dsh 已更新到 v' + version + '（' + String(plan.toSha).slice(0, 7) + '）。');
     pushLog('system', '[控制台] 点「重启」使新版本生效；launcher 会自动重建前端产物，首次启动会慢一些。');
 
