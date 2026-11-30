@@ -112,7 +112,7 @@ test('代理不可用时自动改走直连，并记录尝试过程', async () =>
       repoDir: dir,
       exec,
       network: { mode: 'proxy', proxy: 'http://127.0.0.1:9' },
-      proxyPorts: []
+      proxyPorts: [1]
     });
     assert.equal(result.ok, true);
     assert.equal(result.usedDirect, true);

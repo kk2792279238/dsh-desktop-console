@@ -1,7 +1,7 @@
 {
   "name": "dsh-desktop-console",
   "productName": "DSH 桌面控制台",
-  "version": "1.5.1",
+  "version": "1.5.2",
   "private": true,
   "description": "DSH 本地服务的桌面控制器：启动 / 停止 / 重启 / 打开 Web 页面，并实时监控日志",
   "author": {
