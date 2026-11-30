@@ -1,8 +1,8 @@
 {
-  "version": "1.5.0",
-  "notes": "这一版处理界面层面的债：功能越加越多，控件就一路横着铺开——状态和按钮挤在同一行、8 个按钮权重一样、 配置表单永远钉在窗口里、日志工具被拆到上下两条栏。信息没有层级，用户每次都要重新找。",
-  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.0/dsh-desktop-console-1.5.0-setup.exe",
-  "sha256": "41637030009735884459cc81446377436ac63002086adfd52559057f0ad672b3",
-  "size": 110444733,
-  "publishedAt": "2026-11-30T15:14:34.680Z"
+  "version": "1.5.1",
+  "notes": "这一版修「更新 dsh」在代理未开时直接失败的问题。原因是 git 命令把出口交给了全局配置： ~/.gitconfig 里写着 http.https://github.com.proxy = http://127.0.0.1:7897，代理没监听时必然连不上， 而控制台此前既没有「直连」这条路径，也没有失败后重试。",
+  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.1/dsh-desktop-console-1.5.1-setup.exe",
+  "sha256": "2c5624c1cbb4da9f00aca868bde31ff98269edd1a3de1d4fe130af4720321240",
+  "size": 110449237,
+  "publishedAt": "2026-11-30T17:27:10.651Z"
 }
