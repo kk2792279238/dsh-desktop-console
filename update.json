@@ -1,8 +1,8 @@
 {
-  "version": "1.5.2",
-  "notes": "补一个 1.5.1 没覆盖的入口：环境变量 HTTPS_PROXY 指向的端口经常是别的工具（IDE、CI）留下的临时值， 程序退出后就不通了。1.5.1 在这类环境下会「代理失败 → 直连」（直连被墙时仍失败）， 现在会在两者之间再探一次本机常见端口，命中就走。",
-  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.2/dsh-desktop-console-1.5.2-setup.exe",
-  "sha256": "5112eec868db0c26f196db9a5ae0c47b72e0ab3625cc12bd9b4024204b0a30d1",
-  "size": 110448105,
-  "publishedAt": "2026-11-30T17:36:36.676Z"
+  "version": "1.5.3",
+  "notes": "修复自动化验证污染源码配置的问题：更新链路验证会把临时仓库写入项目 config.json，临时目录清理后， 后续保存配置会因失效路径而失败。",
+  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.3/dsh-desktop-console-1.5.3-setup.exe",
+  "sha256": "ae9a5bf0ae86b3bc30632273f252bc4b385d8e1be5c6bea5f420fd6d2ed5ce73",
+  "size": 110449119,
+  "publishedAt": "2026-12-01T00:04:23.061Z"
 }

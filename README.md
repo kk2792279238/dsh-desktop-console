@@ -266,7 +266,8 @@ node scripts/release.mjs --skip-tests --skip-build   # 只按现有产物重算 
 必须等于 `package.json`；`app.asar` 必须存在且没有裸露的 `resources/app`；上传后用 GitHub 返回的
 `digest` 与本地 sha256 交叉校验。
 
-冒烟脚本用临时 `--user-data-dir` 启动，不会碰你正在用的配置；跑完自动结束进程。
+冒烟与 dsh 更新验证都用临时 `--user-data-dir` 和独立测试配置，不会写项目 `config.json` 或正式安装配置；
+`DSH_TEST_CONFIG_PATH` 仅对源码测试生效，安装版会忽略。跑完自动结束测试进程。
 
 ### 代码签名（可选）
 

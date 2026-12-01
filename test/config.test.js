@@ -113,6 +113,29 @@ test('resolveConfigPath 开发模式用当前目录', () => {
   assert.equal(path.normalize(resolved.path), path.normalize(path.join('D:/app', 'config.json')));
 });
 
+test('resolveConfigPath 源码测试把配置隔离到临时目录', () => {
+  const dir = tempDir();
+  const file = path.join(dir, 'isolated', 'config.json');
+  const resolved = resolveConfigPath(
+    { getPath: () => tempDir() },
+    { isPackaged: false, dirname: 'D:/app', testPath: file }
+  );
+  assert.equal(resolved.mode, 'test');
+  assert.equal(resolved.path, file);
+  assert.equal(fs.existsSync(path.dirname(file)), true);
+});
+
+test('resolveConfigPath 打包后忽略源码测试配置路径', () => {
+  const userDir = tempDir();
+  const testDir = tempDir();
+  const resolved = resolveConfigPath(
+    { getPath: () => userDir },
+    { isPackaged: true, testPath: path.join(testDir, 'config.json') }
+  );
+  assert.equal(resolved.mode, 'userdata');
+  assert.equal(resolved.path, path.join(userDir, 'config.json'));
+});
+
 test('resolveConfigPath 打包后把旧配置迁移到 userData', () => {
   const userDir = tempDir();
   const appDir = tempDir();

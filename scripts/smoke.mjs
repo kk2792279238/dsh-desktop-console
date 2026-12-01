@@ -18,6 +18,7 @@ const PACKAGED_EXE = process.env.SMOKE_EXE || '';
 const TIMEOUT_MS = 45000;
 // 独立 userData：已安装版本可能正在运行并持有单实例锁，用同一目录会被直接顶掉。
 const USER_DATA = path.join(os.tmpdir(), 'dsh-smoke-' + process.pid);
+const TEST_CONFIG = path.join(USER_DATA, 'config.json');
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -94,7 +95,7 @@ function connect(wsUrl) {
 
 async function main() {
   // 某些终端环境会带 ELECTRON_RUN_AS_NODE=1，那会让 Electron 退化成纯 Node，必须剔掉。
-  const env = { ...process.env };
+  const env = { ...process.env, DSH_TEST_CONFIG_PATH: TEST_CONFIG };
   delete env.ELECTRON_RUN_AS_NODE;
 
   const child = spawn(
@@ -229,9 +230,9 @@ async function main() {
     if (!new RegExp('^v' + EXPECTED_VERSION.replace(/\./g, '\\.')).test(bridge.footer)) {
       failures.push('页脚版本显示异常：' + bridge.footer);
     }
-    // 安装态必须把配置放在 userData，不能落到安装目录（那正是之前两份配置打架的根源）。
-    if (PACKAGED_EXE && path.dirname(bridge.configPath || '') !== USER_DATA) {
-      failures.push('安装态配置未落在 userData：' + bridge.configPath);
+    // 源码态和安装态都必须写独立配置，不能污染项目或正式安装目录。
+    if (path.normalize(bridge.configPath || '') !== path.normalize(TEST_CONFIG)) {
+      failures.push('测试配置未隔离到 userData：' + bridge.configPath);
     }
 
     const summary = {

@@ -13,6 +13,7 @@ const PORT = Number(process.env.DSH_FLOW_CDP_PORT || 9340);
 const APP_DIR = path.resolve(import.meta.dirname, '..');
 const ELECTRON = path.join(APP_DIR, 'node_modules/electron/dist/electron.exe');
 const USER_DATA = path.join(os.tmpdir(), 'dsh-flow-' + process.pid);
+const TEST_CONFIG = path.join(USER_DATA, 'config.json');
 const ROOT = path.join(os.tmpdir(), 'dsh-flow-repo-' + Date.now());
 const BARE = path.join(ROOT, 'upstream.git');
 const REPO = path.join(ROOT, 'repo');
@@ -194,7 +195,7 @@ async function main() {
   console.log('假仓库：' + REPO);
   console.log('起始：' + startSha.slice(0, 7) + ' v0.1.0 + local-note.txt 未提交改动\n');
 
-  const env = { ...process.env };
+  const env = { ...process.env, DSH_TEST_CONFIG_PATH: TEST_CONFIG };
   delete env.ELECTRON_RUN_AS_NODE;
   const child = spawn(ELECTRON, ['.', '--remote-debugging-port=' + PORT, '--user-data-dir=' + USER_DATA], {
     cwd: APP_DIR,
@@ -219,7 +220,11 @@ async function main() {
       startCommand: 'node -e "console.log(1)"',
       dshRepo: ${JSON.stringify(REPO)}
     })`);
-    check('配置写入 dshRepo', Boolean(saved && saved.ok), saved && saved.message);
+    check(
+      '配置写入隔离的 dshRepo',
+      Boolean(saved && saved.ok && saved.configPath === TEST_CONFIG),
+      saved && (saved.message || saved.configPath)
+    );
 
     // ── 第一轮：成功更新 ──
     console.log('\n[第一轮] 0.1.0 → 0.2.0');

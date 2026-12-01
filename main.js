@@ -1359,7 +1359,8 @@ function boot() {
     const resolved = configLib.resolveConfigPath(app, {
       isPackaged: app.isPackaged,
       portable: process.argv.includes('--portable'),
-      dirname: __dirname
+      dirname: __dirname,
+      testPath: process.env.DSH_TEST_CONFIG_PATH || ''
     });
     CONFIG_PATH = resolved.path;
     CONFIG_MODE = resolved.mode;
