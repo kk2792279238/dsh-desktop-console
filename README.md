@@ -257,6 +257,7 @@ node scripts/smoke.mjs                                          # 端到端：�
 SMOKE_EXE="release/win-unpacked/DSH 桌面控制台.exe" node scripts/smoke.mjs   # 对打包产物做同样检查
 
 npm run build            # 安装包 + update.json → release/dsh-desktop-console-<version>-setup.exe
+                         # 旧 win-unpacked 无法清理时自动改用独立输出目录，安装包仍复制到 release/
 node scripts/verify-dsh-update.mjs   # 受控验证 dsh 更新链路（成功 + 失败回滚，14 项断言）
 npm run build:publish    # 构建后上传 GitHub Release（需要 GITHUB_TOKEN）
 node scripts/release.mjs --skip-tests --skip-build   # 只按现有产物重算 update.json

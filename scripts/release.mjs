@@ -2,6 +2,7 @@
 //
 //   node scripts/release.mjs                 校验收尾 → 构建 → 校验 exe 元数据 → 生成 update.json
 //   node scripts/release.mjs --skip-tests    跳过 npm run verify（仅本地快速试打）
+//   node scripts/release.mjs --skip-build --build-dir=release/.build-...  校验已有构建
 //   node scripts/release.mjs --publish       再把安装包与 update.json 上传到 GitHub Release
 //
 // 版本号只有一个来源：package.json 的 version。exe 资源、安装包文件名、update.json 全部由它派生，
@@ -19,6 +20,7 @@ const PUBLISH = argv.includes('--publish');
 const SKIP_TESTS = argv.includes('--skip-tests');
 const SKIP_BUILD = argv.includes('--skip-build');
 const tokenFileArg = argv.find((item) => item.startsWith('--token-file='));
+const buildDirArg = argv.find((item) => item.startsWith('--build-dir='));
 
 function fail(message) {
   console.error('\n[发布失败] ' + message);
@@ -42,6 +44,32 @@ function run(command, args, options) {
 
 function sha256(file) {
   return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+}
+
+// electron-builder 会先删旧 win-unpacked 再打包。目录有几百 MB 时，Windows 回收站
+// 操作可能超时；文件被其他进程占用时还会删到一半。清理失败就改用独立输出目录，
+// 不覆盖旧目录，也不冒险继续往残留目录里打包。
+function prepareBuildOutput(version) {
+  const releaseDir = path.join(ROOT, 'release');
+  const target = path.join(releaseDir, 'win-unpacked');
+  if (path.dirname(target) !== releaseDir || path.basename(target) !== 'win-unpacked') {
+    fail('拒绝清理非构建产物目录：' + target);
+  }
+  if (!fs.existsSync(target)) return releaseDir;
+
+  try {
+    fs.rmSync(target, { recursive: true, force: true });
+    console.log('✓ 已清理旧 win-unpacked');
+    return releaseDir;
+  } catch (err) {
+    const stage = path.join(releaseDir, '.build-' + version + '-' + Date.now());
+    fs.mkdirSync(stage, { recursive: true });
+    const reason = String(err && err.message ? err.message : err).split(/\r?\n/)[0].slice(0, 180);
+    console.log('⚠ 旧 win-unpacked 暂无法清理（' + reason + '）');
+    console.log('  改用独立输出目录：' + path.relative(ROOT, stage));
+    console.log('  旧目录保持不动；安装包仍会复制到 release/');
+    return stage;
+  }
 }
 
 function readVersion() {
@@ -218,9 +246,21 @@ async function main() {
   const version = pkg.version;
   const notes = readNotes(version);
   if (!notes.body) fail('CHANGELOG.md 的 ' + version + ' 小节是空的');
+  const releaseDir = path.join(ROOT, 'release');
   const artifactName = pkg.name + '-' + version + '-setup.exe';
-  const setupPath = path.join(ROOT, 'release', artifactName);
-  const unpackedExe = path.join(ROOT, 'release', 'win-unpacked', pkg.productName + '.exe');
+  const setupPath = path.join(releaseDir, artifactName);
+  let buildRoot = releaseDir;
+  let builtSetup = setupPath;
+  let unpackedExe = path.join(releaseDir, 'win-unpacked', pkg.productName + '.exe');
+
+  if (buildDirArg) {
+    if (!SKIP_BUILD) fail('--build-dir 只能和 --skip-build 一起使用');
+    buildRoot = path.resolve(ROOT, buildDirArg.slice('--build-dir='.length));
+    if (!fs.existsSync(buildRoot)) fail('构建目录不存在：' + buildRoot);
+    builtSetup = path.join(buildRoot, artifactName);
+    unpackedExe = path.join(buildRoot, 'win-unpacked', pkg.productName + '.exe');
+    console.log('复用构建目录：' + path.relative(ROOT, buildRoot));
+  }
 
   console.log('版本：' + version);
   console.log('产物：release/' + artifactName);
@@ -232,6 +272,11 @@ async function main() {
 
   if (!SKIP_BUILD) {
     step('构建安装包');
+    buildRoot = prepareBuildOutput(version);
+    if (buildRoot !== releaseDir) {
+      builtSetup = path.join(buildRoot, artifactName);
+      unpackedExe = path.join(buildRoot, 'win-unpacked', pkg.productName + '.exe');
+    }
     run(process.execPath, [
       path.join(ROOT, 'node_modules', 'electron-builder', 'cli.js'),
       '--win',
@@ -241,7 +286,8 @@ async function main() {
       '--publish',
       'never',
       '--config',
-      'electron-builder.yml'
+      'electron-builder.yml',
+      '-c.directories.output=' + buildRoot
     ], {
       env: {
         ...process.env,
@@ -254,7 +300,11 @@ async function main() {
     });
   }
 
-  if (!fs.existsSync(setupPath)) fail('未找到安装包：' + setupPath);
+  if (!fs.existsSync(builtSetup)) fail('未找到安装包：' + builtSetup);
+  if (builtSetup !== setupPath) {
+    fs.copyFileSync(builtSetup, setupPath);
+    console.log('✓ 安装包已复制到 release/' + artifactName);
+  }
 
   step('校验产物');
   if (!fs.existsSync(unpackedExe)) fail('未找到主程序：' + unpackedExe);
@@ -265,7 +315,7 @@ async function main() {
     fail('exe 版本（' + meta.fileVersion + '）与 package.json（' + version + '）不一致');
   }
 
-  const resources = path.join(ROOT, 'release', 'win-unpacked', 'resources');
+  const resources = path.join(path.dirname(unpackedExe), 'resources');
   if (!fs.existsSync(path.join(resources, 'app.asar'))) fail('未生成 app.asar');
   if (fs.existsSync(path.join(resources, 'app'))) fail('安装目录里仍存在未打包的 resources/app');
   console.log('✓ app.asar 已生成，无裸露源码目录');

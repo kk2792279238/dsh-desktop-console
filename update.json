@@ -1,8 +1,8 @@
 {
-  "version": "1.5.3",
-  "notes": "修复自动化验证污染源码配置的问题：更新链路验证会把临时仓库写入项目 config.json，临时目录清理后， 后续保存配置会因失效路径而失败。",
-  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.3/dsh-desktop-console-1.5.3-setup.exe",
-  "sha256": "ae9a5bf0ae86b3bc30632273f252bc4b385d8e1be5c6bea5f420fd6d2ed5ce73",
-  "size": 110449119,
-  "publishedAt": "2026-12-01T00:06:05.308Z"
+  "version": "1.5.4",
+  "notes": "修复大体积打包目录导致的构建失败：release/win-unpacked 约 374 MB，Windows 回收站清理超过 5 秒被中止， 构建还没开始解压 Electron 就退出。现在构建前主动清理这个固定产物目录。",
+  "downloadUrl": "https://github.com/kk2792279238/dsh-desktop-console/releases/download/v1.5.4/dsh-desktop-console-1.5.4-setup.exe",
+  "sha256": "ebef8ada1d943dde7b71892c4276dc52dae38b6999e7fe938c528206022230e7",
+  "size": 110450396,
+  "publishedAt": "2026-12-01T00:37:02.216Z"
 }
